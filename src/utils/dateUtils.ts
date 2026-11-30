@@ -633,4 +633,66 @@ export function hasCaseFilingAfterJudgmentAnomaly(caseItem: AppealCase): FilingA
   return checkFilingAfterJudgmentAnomaly(caseItem.filingDate, caseItem.judgmentDate);
 }
 
+export interface JudgmentDelayedAfterFilingInfo {
+  isDelayed: boolean;
+  filingDateStr?: string;
+  judgmentDateStr?: string;
+  daysDifference: number;
+}
+
+/**
+ * ตรวจสอบกรณี "วันพิพากษา" อยู่หลัง "วันที่ฟ้อง" เกิน thresholdDays วัน (ค่าเริ่มต้น > 5 วัน)
+ * เพื่อช่วยเตือนให้ตรวจสอบว่าไม่ได้ลืมเลือกวันพิพากษาหรือลงวันพิพากษาผิด อันอาจทำให้การคุมอุทธรณ์คลาดเคลื่อน
+ */
+export function checkJudgmentDelayedAfterFiling(
+  filingDate?: string | null,
+  judgmentDate?: string | null,
+  thresholdDays: number = 5
+): JudgmentDelayedAfterFilingInfo {
+  const fRaw = (filingDate || '').trim();
+  const jRaw = (judgmentDate || '').trim();
+  if (!fRaw || !jRaw) {
+    return { isDelayed: false, daysDifference: 0 };
+  }
+
+  const fDate = parseDateStringRobust(fRaw);
+  const jDate = parseDateStringRobust(jRaw);
+  if (!fDate || !jDate || !isValid(fDate) || !isValid(jDate)) {
+    return { isDelayed: false, daysDifference: 0 };
+  }
+
+  const diffDays = differenceInCalendarDays(jDate, fDate);
+  if (diffDays > thresholdDays) {
+    return {
+      isDelayed: true,
+      filingDateStr: fRaw,
+      judgmentDateStr: jRaw,
+      daysDifference: diffDays,
+    };
+  }
+
+  return { isDelayed: false, daysDifference: diffDays };
+}
+
+/**
+ * ตรวจสอบว่าสำนวนคดีที่ยังอยู่ระหว่างคุมอุทธรณ์มีวันพิพากษาห่างจากวันฟ้องเกิน 5 วันหรือไม่
+ * (ข้ามสำนวนที่เสร็จสิ้นแล้ว, จำหน่ายชั่วคราว, หรือกดยืนยันว่าวันพิพากษาถูกต้องแล้ว)
+ */
+export function hasCaseJudgmentDelayedAfterFiling(
+  caseItem: AppealCase,
+  thresholdDays: number = 5
+): JudgmentDelayedAfterFilingInfo {
+  if (
+    !caseItem ||
+    caseItem.hasJudgment === false ||
+    caseItem.isCompleted ||
+    caseItem.isTemporarilyDischarged ||
+    caseItem.judgmentDateGapConfirmed
+  ) {
+    return { isDelayed: false, daysDifference: 0 };
+  }
+  return checkJudgmentDelayedAfterFiling(caseItem.filingDate, caseItem.judgmentDate, thresholdDays);
+}
+
+
 

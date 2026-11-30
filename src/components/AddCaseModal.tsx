@@ -27,7 +27,7 @@ import {
   Users
 } from 'lucide-react';
 import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster } from '../types/appeal';
-import { calculateAppealDeadline, calculateSeveredDeadline, checkFilingAfterJudgmentAnomaly, formatThaiDate, getTodayString } from '../utils/dateUtils';
+import { calculateAppealDeadline, calculateSeveredDeadline, checkFilingAfterJudgmentAnomaly, checkJudgmentDelayedAfterFiling, formatThaiDate, getTodayString } from '../utils/dateUtils';
 import { getNextAnnualSequencePreview } from '../utils/annualCaseControlUtils';
 import { appointmentTypeOptions } from './CourtAppointmentModal';
 import { DutyOfficerPickerModal } from './DutyOfficerPickerModal';
@@ -177,6 +177,7 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
   const filingDateInputRef = React.useRef<HTMLInputElement>(null);
   const blackCaseNoInputRef = React.useRef<HTMLInputElement>(null);
   const [showDateAnomalyConfirm, setShowDateAnomalyConfirm] = useState(false);
+  const [showJudgmentGapConfirm, setShowJudgmentGapConfirm] = useState(false);
   const [showDuplicateConfirm, setShowDuplicateConfirm] = useState(false);
 
   const duplicateMatches = useMemo(
@@ -206,6 +207,11 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
     [filingDate, effectiveJudgmentDateForCheck]
   );
 
+  const judgmentDelayedAfterFiling = useMemo(
+    () => checkJudgmentDelayedAfterFiling(filingDate, effectiveJudgmentDateForCheck, 5),
+    [filingDate, effectiveJudgmentDateForCheck]
+  );
+
   const isJudgmentBeforeFiling = filingAfterJudgmentAnomaly.isAnomalous;
 
   const annualSequencePreview = useMemo(
@@ -215,6 +221,7 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
 
   useEffect(() => {
     setShowDateAnomalyConfirm(false);
+    setShowJudgmentGapConfirm(false);
   }, [filingDate, judgmentDate, hasJudgment, defendantPlea, isUnspecifiedStage, isOpen]);
 
   useEffect(() => {
@@ -457,6 +464,11 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
       return;
     }
 
+    if (!filingAfterJudgmentAnomaly.isAnomalous && judgmentDelayedAfterFiling.isDelayed && !showJudgmentGapConfirm) {
+      setShowJudgmentGapConfirm(true);
+      return;
+    }
+
     if (duplicateMatches.length > 0 && !showDuplicateConfirm) {
       setShowDuplicateConfirm(true);
       return;
@@ -502,6 +514,8 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
             ? 'confessed'
             : (isRequisitionCase || appointmentType === 'requisition' ? 'pending' : defendantPlea),
         judgmentDate: !isUnspecifiedStage && (defendantPlea === 'confessed' || hasJudgment || Boolean(judgmentDate)) && judgmentDate ? judgmentDate : undefined,
+        judgmentDateGapConfirmed: judgmentDelayedAfterFiling.isDelayed && showJudgmentGapConfirm ? true : undefined,
+        judgmentDateGapConfirmedAt: judgmentDelayedAfterFiling.isDelayed && showJudgmentGapConfirm ? new Date().toISOString() : undefined,
         appealDeadline: !isUnspecifiedStage && (defendantPlea === 'confessed' || hasJudgment || Boolean(judgmentDate))
           ? (deadlineInfo.deadlineDate || (judgmentDate ? calculateAppealDeadline(judgmentDate).deadlineDate : undefined))
           : undefined,
@@ -1900,12 +1914,37 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                     type="date"
                     value={judgmentDate}
                     onChange={(e) => setJudgmentDate(e.target.value)}
-                    className="w-full text-xs border border-amber-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-medium text-slate-800"
+                    className={`w-full text-xs border rounded-xl px-3 py-2 focus:outline-hidden focus:ring-2 font-medium ${
+                      filingAfterJudgmentAnomaly.isAnomalous
+                        ? 'border-2 border-cyan-600 bg-cyan-50 text-cyan-950 focus:ring-cyan-600'
+                        : judgmentDelayedAfterFiling.isDelayed
+                          ? 'border-2 border-yellow-500 bg-yellow-50 text-yellow-950 focus:ring-yellow-500'
+                          : 'border-amber-300 bg-white focus:ring-amber-500 text-slate-800'
+                    }`}
                   />
                   {judgmentDate && (
                     <span className="text-[10px] text-amber-800 block mt-1">
                       {formatThaiDate(judgmentDate, { short: false })}
                     </span>
+                  )}
+                  {!filingAfterJudgmentAnomaly.isAnomalous && judgmentDelayedAfterFiling.isDelayed && (
+                    <div className="mt-1.5 bg-yellow-50 border-2 border-yellow-500 rounded-lg p-2 text-[11px] text-yellow-950 space-y-1 animate-in fade-in">
+                      <div className="flex items-start gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>ตรวจสอบวันพิพากษา:</strong> ห่างจากวันฟ้อง {judgmentDelayedAfterFiling.daysDifference} วัน (เกิน 5 วัน)
+                        </span>
+                      </div>
+                      {filingDate && (
+                        <button
+                          type="button"
+                          onClick={() => setJudgmentDate(filingDate)}
+                          className="text-[10.5px] font-bold text-amber-950 bg-yellow-200 hover:bg-yellow-300 border border-yellow-500 px-2 py-0.5 rounded-md transition cursor-pointer"
+                        >
+                          ใช้วันเดียวกับวันที่ฟ้อง ({formatThaiDate(filingDate, { short: true })})
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -2285,12 +2324,37 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                     required={!isTemporarilyDischarged}
                     value={judgmentDate}
                     onChange={(e) => setJudgmentDate(e.target.value)}
-                    className="w-full text-xs border border-amber-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                    className={`w-full text-xs border rounded-xl px-3 py-2 focus:outline-hidden focus:ring-2 ${
+                      filingAfterJudgmentAnomaly.isAnomalous
+                        ? 'border-2 border-cyan-600 bg-cyan-50 text-cyan-950 focus:ring-cyan-600'
+                        : judgmentDelayedAfterFiling.isDelayed
+                          ? 'border-2 border-yellow-500 bg-yellow-50 text-yellow-950 focus:ring-yellow-500'
+                          : 'border-amber-300 bg-white focus:ring-amber-500'
+                    }`}
                   />
                   {judgmentDate && (
-                    <span className="text-[10px] text-amber-800">
+                    <span className="text-[10px] text-amber-800 block mt-1">
                       {formatThaiDate(judgmentDate, { short: false })}
                     </span>
+                  )}
+                  {!filingAfterJudgmentAnomaly.isAnomalous && judgmentDelayedAfterFiling.isDelayed && (
+                    <div className="mt-1.5 bg-yellow-50 border-2 border-yellow-500 rounded-lg p-2 text-[11px] text-yellow-950 space-y-1 animate-in fade-in">
+                      <div className="flex items-start gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>ตรวจสอบวันพิพากษา:</strong> ห่างจากวันฟ้อง {judgmentDelayedAfterFiling.daysDifference} วัน (เกิน 5 วัน)
+                        </span>
+                      </div>
+                      {filingDate && (
+                        <button
+                          type="button"
+                          onClick={() => setJudgmentDate(filingDate)}
+                          className="text-[10.5px] font-bold text-amber-950 bg-yellow-200 hover:bg-yellow-300 border border-yellow-500 px-2 py-0.5 rounded-md transition cursor-pointer"
+                        >
+                          ใช้วันเดียวกับวันที่ฟ้อง ({formatThaiDate(filingDate, { short: true })})
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -2872,6 +2936,50 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                   className="px-3 py-2 text-xs font-semibold text-cyan-900 bg-white hover:bg-cyan-100 border border-cyan-400 rounded-lg transition cursor-pointer"
                 >
                   ยืนยันบันทึกทั้งที่วันที่ผิดปกติ
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Delayed Judgment (>5 days after filing) Confirmation Guard */}
+          {showJudgmentGapConfirm && !filingAfterJudgmentAnomaly.isAnomalous && judgmentDelayedAfterFiling.isDelayed && (
+            <div className="bg-yellow-50 border-2 border-yellow-500 rounded-xl p-4 space-y-3 animate-in fade-in">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs text-yellow-950">
+                  <div className="font-bold text-sm text-yellow-950 font-['Prompt']">
+                    แจ้งเตือนตรวจสอบวันพิพากษา: ห่างจากวันที่ฟ้อง {judgmentDelayedAfterFiling.daysDifference} วัน (เกิน 5 วัน)
+                  </div>
+                  <p className="leading-relaxed">
+                    วันที่ยื่นฟ้องคือ <strong>{formatThaiDate(filingDate)}</strong> แต่วันพิพากษาที่ระบุคือ <strong>{formatThaiDate(judgmentDate)}</strong> กรุณาตรวจสอบว่าไม่ได้ลืมเปลี่ยนวันพิพากษา เพราะอาจทำให้วันครบกำหนดอุทธรณ์ 1 เดือนคลาดเคลื่อน
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {filingDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setJudgmentDate(filingDate);
+                      setShowJudgmentGapConfirm(false);
+                    }}
+                    className="px-3 py-2 text-xs font-bold text-amber-950 bg-yellow-200 hover:bg-yellow-300 border border-yellow-500 rounded-lg transition cursor-pointer whitespace-nowrap"
+                  >
+                    ใช้วันเดียวกับวันที่ฟ้อง ({formatThaiDate(filingDate, { short: true })})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowJudgmentGapConfirm(false)}
+                  className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition cursor-pointer whitespace-nowrap"
+                >
+                  กลับไปแก้วันพิพากษา
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-2 text-xs font-semibold text-yellow-950 bg-white hover:bg-yellow-100 border border-yellow-500 rounded-lg transition cursor-pointer whitespace-nowrap"
+                >
+                  ยืนยันวันพิพากษาถูกต้อง (บันทึก)
                 </button>
               </div>
             </div>

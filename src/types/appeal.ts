@@ -62,6 +62,8 @@ export interface AppealCase {
   // หากกดเสร็จสิ้นแล้ว ก็ยังให้เตือนตอนก่อนครบอุทธรณ์ 5 วันอยู่ จนกว่าจะกดยืนยันว่าสำนวนไม่อุทธรณ์แล้ว
   isNoAppealConfirmed?: boolean; // ยืนยันว่าสำนวนไม่อุทธรณ์แล้ว (เฉพาะ อ.กุลชาติ จะหยุดเตือนเมื่อเป็น true)
   noAppealConfirmedAt?: string; // วันที่กดยืนยันไม่อุทธรณ์
+  judgmentDateGapConfirmed?: boolean; // ยืนยันแล้วว่าวันพิพากษา (ที่ห่างจากวันฟ้องเกิน 5 วัน) ถูกต้องตามจริง
+  judgmentDateGapConfirmedAt?: string; // วันที่กดยืนยันวันพิพากษาถูกต้อง
   judgmentOutcome?: string;    // ผลคำพิพากษาโดยย่อ (เช่น ยกฟ้อง, ลงโทษตามฟ้อง, จำคุก 2 ปี)
   responsiblePerson: string;   // อัยการเจ้าของสำนวน
   notes?: string;              // หมายเหตุเพิ่มเติม

@@ -1441,6 +1441,49 @@ export default function App() {
     }
   };
 
+  // ยืนยันว่าวันพิพากษาที่ห่างจากวันฟ้องเกิน 5 วันถูกต้องตามจริง (หยุดการแจ้งเตือนตรวจสอบวันพิพากษาสำหรับสำนวนนี้)
+  const handleConfirmJudgmentDateGap = async (caseId: string) => {
+    const targetCase = cases.find((c) => c.id === caseId);
+    if (!targetCase) return;
+
+    const updatedCase: AppealCase = {
+      ...targetCase,
+      judgmentDateGapConfirmed: true,
+      judgmentDateGapConfirmedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const newCases = cases.map((c) => (c.id === caseId ? updatedCase : c));
+    setCases(newCases);
+    saveCases(newCases);
+    saveCaseToFirestore(updatedCase).catch((e) => console.warn('Firestore judgment gap confirm error:', e));
+
+    const rev = recordCaseRevision(
+      targetCase,
+      updatedCase,
+      {
+        name: user?.displayName || (isPinAdmin ? 'Admin (PIN)' : isPinAppealOfficer ? 'จนท.คุมอุทธรณ์' : 'ผู้ใช้งาน'),
+        role: userRole,
+        email: user?.email || undefined,
+      },
+      'status_change',
+      'ยืนยันวันพิพากษาถูกต้อง'
+    );
+    if (rev) setRevisions(getSavedRevisions());
+
+    pushUndoEntry(
+      {
+        type: 'update_cases',
+        label: `ยืนยันวันพิพากษาถูกต้อง ${targetCase.blackCaseNo}`,
+        requiredRole: 'complete',
+        caseSnapshots: [{ caseId, before: targetCase, after: updatedCase }],
+      },
+      `ยืนยันวันพิพากษาของคดีดำ ${targetCase.blackCaseNo} ถูกต้องแล้ว`
+    );
+
+    showToast(`ยืนยันวันพิพากษาคดีดำ ${targetCase.blackCaseNo} ถูกต้องแล้ว (หยุดเตือนสำหรับสำนวนนี้)`);
+  };
+
   // Reopen Case if marked complete by mistake
   const handleReopenCase = async (caseId: string) => {
     const targetCase = cases.find((c) => c.id === caseId);
@@ -2515,16 +2558,29 @@ export default function App() {
       judgmentVerified?: boolean;
       judgmentVerifiedBy?: string;
       judgmentRecheckNotes?: string;
+      judgmentDateGapConfirmed?: boolean;
     },
     syncToCalendar: boolean
   ) => {
     const target = cases.find((c) => c.id === caseId);
     if (!target) return;
 
+    const judgmentDateChanged = judgmentData.judgmentDate !== target.judgmentDate;
+    const resolvedGapConfirmed =
+      judgmentData.judgmentDateGapConfirmed !== undefined
+        ? judgmentData.judgmentDateGapConfirmed
+        : judgmentDateChanged
+          ? false
+          : target.judgmentDateGapConfirmed;
+
     const updatedCase: AppealCase = {
       ...target,
       hasJudgment: true,
       judgmentDate: judgmentData.judgmentDate,
+      judgmentDateGapConfirmed: resolvedGapConfirmed,
+      judgmentDateGapConfirmedAt: resolvedGapConfirmed
+        ? target.judgmentDateGapConfirmedAt || new Date().toISOString()
+        : undefined,
       redCaseNo: judgmentData.redCaseNo || target.redCaseNo,
       judgmentOutcome: judgmentData.judgmentOutcome || target.judgmentOutcome,
       fullJudgmentText:
@@ -3180,6 +3236,7 @@ export default function App() {
           onMarkComplete={(caseItem) => setSelectedCaseForComplete(caseItem)}
           onExtendDeadline={(caseItem) => setSelectedCaseForExtend(caseItem)}
           onConfirmNoAppeal={handleConfirmNoAppeal}
+          onConfirmJudgmentDateGap={handleConfirmJudgmentDateGap}
           onSyncCalendar={handleSyncCalendarSingle}
           onSendEmailAlert={(caseItem) => setSelectedCaseForEmailAlert(caseItem)}
           onSendAllUrgentEmails={handleSendAllUrgentEmails}

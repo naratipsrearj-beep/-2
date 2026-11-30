@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Clock, CheckCircle, Calendar, ArrowRight, ShieldAlert, Sparkles, Mail, Send, Truck, Edit3, Shield, Scale, Users, Check, Eye, Copy, ChevronDown, ChevronUp } from 'lucide-react';
 import { AppealCase } from '../types/appeal';
-import { getDaysRemaining, getAppealUrgency, formatThaiDate, isKunchartCompletedPendingNoAppealAlert, getSeveredFilingAlertInfo, hasCaseFilingAfterJudgmentAnomaly } from '../utils/dateUtils';
+import { getDaysRemaining, getAppealUrgency, formatThaiDate, isKunchartCompletedPendingNoAppealAlert, getSeveredFilingAlertInfo, hasCaseFilingAfterJudgmentAnomaly, hasCaseJudgmentDelayedAfterFiling } from '../utils/dateUtils';
 import {
   getRequisitionStatus,
   isPendingRequisitionCase,
@@ -18,6 +18,7 @@ interface UrgentAlertBannerProps {
   onMarkComplete?: (caseItem: AppealCase) => void;
   onExtendDeadline?: (caseItem: AppealCase) => void;
   onConfirmNoAppeal?: (caseId: string) => void;
+  onConfirmJudgmentDateGap?: (caseId: string) => void;
   onSyncCalendar?: (caseItem: AppealCase) => void;
   onSendEmailAlert?: (caseItem: AppealCase) => void;
   onSendAllUrgentEmails?: () => void;
@@ -29,12 +30,126 @@ interface UrgentAlertBannerProps {
   onCreateSeveredCase?: (parentCase: AppealCase) => void;
 }
 
+const S1_PREFIX_REGEX = /^(?:เลขรับ\s*)?ส\.?\s*1\s*[:：\-]?\s*/i;
+const S4_PREFIX_REGEX = /^(?:เลขฟ้อง\s*)?ส\.?\s*4\s*[:：\-]?\s*/i;
+
+const formatDocketNumber = (raw?: string, prefixPattern?: RegExp): string => {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (prefixPattern) {
+    const cleaned = trimmed.replace(prefixPattern, '').trim();
+    return cleaned || trimmed;
+  }
+  return trimmed;
+};
+
+interface DocketNumbersStripProps {
+  caseItem: AppealCase;
+  variant?: 'light' | 'dark-cyan' | 'dark-slate' | 'dark-stone';
+  compact?: boolean;
+  highlightField?: DuplicateFieldType;
+  className?: string;
+}
+
+const DocketNumbersStrip: React.FC<DocketNumbersStripProps> = ({
+  caseItem,
+  variant = 'light',
+  compact = false,
+  highlightField,
+  className = '',
+}) => {
+  const s1Direct = formatDocketNumber(caseItem.receivedNumberS1, S1_PREFIX_REGEX);
+  const s1Fallback = !s1Direct ? formatDocketNumber(caseItem.originalReceivedNumberS1, S1_PREFIX_REGEX) : '';
+  const s1Value = s1Direct || s1Fallback;
+  const isS1FromOriginal = !s1Direct && Boolean(s1Fallback);
+
+  const s4Direct = formatDocketNumber(caseItem.filingNumberS4, S4_PREFIX_REGEX);
+  const s4Fallback = !s4Direct ? formatDocketNumber(caseItem.originalFilingNumberS4, S4_PREFIX_REGEX) : '';
+  const s4Value = s4Direct || s4Fallback;
+  const isS4FromOriginal = !s4Direct && Boolean(s4Fallback);
+
+  const isDark = variant !== 'light';
+
+  const s1BoxClass =
+    highlightField === 'receivedNumberS1'
+      ? 'bg-blue-100 border-blue-400 ring-1 ring-blue-400/70'
+      : variant === 'dark-cyan'
+      ? 'bg-cyan-950/80 border-cyan-500/45'
+      : variant === 'dark-slate'
+      ? 'bg-slate-900/80 border-blue-400/35'
+      : variant === 'dark-stone'
+      ? 'bg-stone-950/80 border-blue-400/35'
+      : 'bg-blue-50/85 border-blue-200/85';
+
+  const s4BoxClass =
+    highlightField === 'filingNumberS4'
+      ? 'bg-emerald-100 border-emerald-400 ring-1 ring-emerald-400/70'
+      : variant === 'dark-cyan'
+      ? 'bg-cyan-950/80 border-emerald-400/45'
+      : variant === 'dark-slate'
+      ? 'bg-slate-900/80 border-emerald-400/35'
+      : variant === 'dark-stone'
+      ? 'bg-stone-950/80 border-emerald-400/35'
+      : 'bg-emerald-50/85 border-emerald-200/85';
+
+  const padClass = compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-[11px]';
+
+  return (
+    <div className={`grid grid-cols-2 gap-1.5 tabular-nums ${className}`}>
+      <div
+        className={`flex items-center gap-1 rounded-lg border min-w-0 ${padClass} ${s1BoxClass}`}
+        title={`เลขรับ ส.1: ${s1Value || 'ยังไม่ระบุ'}${isS1FromOriginal ? ' (จากสำนวนเดิม)' : ''}`}
+      >
+        <span className={`font-bold shrink-0 ${isDark ? 'text-blue-300' : 'text-blue-800'}`}>
+          ส.1:
+        </span>
+        <span
+          className={`truncate ${
+            s1Value
+              ? isDark
+                ? 'font-semibold text-white'
+                : 'font-semibold text-slate-900'
+              : isDark
+              ? 'text-slate-400/80'
+              : 'text-slate-400 font-normal'
+          }`}
+        >
+          {s1Value ? `${s1Value}${isS1FromOriginal ? ' (เดิม)' : ''}` : 'ยังไม่ระบุ'}
+        </span>
+      </div>
+      <div
+        className={`flex items-center gap-1 rounded-lg border min-w-0 ${padClass} ${s4BoxClass}`}
+        title={`เลขฟ้อง ส.4: ${s4Value || 'ยังไม่ระบุ'}${isS4FromOriginal ? ' (จากสำนวนเดิม)' : ''}`}
+      >
+        <span className={`font-bold shrink-0 ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
+          ส.4:
+        </span>
+        <span
+          className={`truncate ${
+            s4Value
+              ? isDark
+                ? 'font-semibold text-white'
+                : 'font-semibold text-slate-900'
+              : isDark
+              ? 'text-slate-400/80'
+              : 'text-slate-400 font-normal'
+          }`}
+        >
+          {s4Value ? `${s4Value}${isS4FromOriginal ? ' (เดิม)' : ''}` : 'ยังไม่ระบุ'}
+        </span>
+      </div>
+    </div>
+  );
+};
+
 export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
   cases,
   onViewCaseDetail,
   onMarkComplete,
   onExtendDeadline,
   onConfirmNoAppeal,
+  onConfirmJudgmentDateGap,
   onSyncCalendar,
   onSendEmailAlert,
   onSendAllUrgentEmails,
@@ -121,6 +236,27 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
       return b.anomaly.daysDifference - a.anomaly.daysDifference;
     });
 
+  // สำนวนที่วันพิพากษาอยู่หลังวันที่ฟ้องเกิน 5 วันขึ้นไป (ช่วยเตือนให้ตรวจสอบว่าไม่ได้ลืมเปลี่ยนวันพิพากษา)
+  const delayedJudgmentAfterFilingCases = useMemo(() => {
+    return cases
+      .map((c) => ({
+        caseItem: c,
+        delayInfo: hasCaseJudgmentDelayedAfterFiling(c, 5),
+      }))
+      .filter(({ delayInfo }) => delayInfo.isDelayed)
+      .sort((a, b) => {
+        const daysLeftA = getDaysRemaining(a.caseItem);
+        const daysLeftB = getDaysRemaining(b.caseItem);
+        if (daysLeftA !== daysLeftB) return daysLeftA - daysLeftB;
+        return b.delayInfo.daysDifference - a.delayInfo.daysDifference;
+      });
+  }, [cases]);
+  const [showAllDelayedJudgment, setShowAllDelayedJudgment] = useState(false);
+
+  const visibleDelayedJudgmentCases = showAllDelayedJudgment
+    ? delayedJudgmentAfterFilingCases
+    : delayedJudgmentAfterFilingCases.slice(0, 6);
+
   // ตรวจสอบเลขสำนวนซ้ำกัน (หมายเลขคดีดำ, หมายเลขคดีแดง, หมายเลข ส.1, หมายเลข ส.4)
   const duplicateCheck = useMemo(() => findDuplicateCases(cases), [cases]);
   const [duplicateFieldFilter, setDuplicateFieldFilter] = useState<'all' | DuplicateFieldType>('all');
@@ -141,6 +277,7 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
 
   if (
     filingAfterJudgmentAnomalyCases.length === 0 &&
+    delayedJudgmentAfterFilingCases.length === 0 &&
     duplicateCheck.groups.length === 0 &&
     urgentCases.length === 0 &&
     pendingRequisitionCasesWithAlert.length === 0 &&
@@ -216,26 +353,13 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                         จำเลย: {caseItem.defendant || '-'}
                         {caseItem.responsiblePerson ? ` · อัยการ: ${caseItem.responsiblePerson}` : ''}
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-cyan-100 tabular-nums flex-wrap mt-0.5">
-                        <span>
-                          <span className="font-semibold text-cyan-300">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-white' : 'text-cyan-300/70'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-cyan-600" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-300">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-white' : 'text-cyan-300/70'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
-                      </div>
                     </div>
                     <span className="text-xs font-bold text-amber-300 tabular-nums shrink-0">
                       คลาดเคลื่อน {anomaly.daysDifference} วัน
                     </span>
                   </div>
+
+                  <DocketNumbersStrip caseItem={caseItem} variant="dark-cyan" />
 
                   <div className="bg-cyan-950/80 border border-cyan-600/60 rounded-lg p-2.5 text-xs space-y-1 tabular-nums">
                     <div className="flex items-center justify-between gap-2">
@@ -287,6 +411,136 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* -0.8 แจ้งเตือนตรวจสอบวันพิพากษา: ศาลพิพากษาหลังวันที่ฟ้องเกิน 5 วันขึ้นไป (ป้องกันการลืมเลือก/ลงวันพิพากษาผิด) */}
+      {delayedJudgmentAfterFilingCases.length > 0 && (
+        <div className="bg-yellow-50/95 border-2 border-yellow-500 rounded-2xl p-4 sm:p-5 shadow-sm transition-all">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-yellow-300/80 gap-2">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base sm:text-lg text-yellow-950 font-['Prompt'] tabular-nums">
+                  แจ้งเตือนตรวจสอบวันพิพากษา: พบ {delayedJudgmentAfterFilingCases.length} สำนวนที่วันพิพากษาห่างจากวันที่ฟ้องเกิน 5 วัน
+                </h3>
+                <p className="text-xs text-yellow-900 mt-0.5 leading-relaxed">
+                  กรุณาตรวจสอบว่าไม่ได้ลืมเปลี่ยนวันพิพากษาหรือลงวันพิพากษาคลาดเคลื่อน เพราะอาจทำให้การคำนวณวันครบกำหนดอุทธรณ์ 1 เดือนผิดพลาดได้ (หากวันพิพากษาถูกต้องตามจริงสามารถกดยืนยันเพื่อหยุดเตือนได้)
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-3.5">
+            {visibleDelayedJudgmentCases.map(({ caseItem, delayInfo }) => {
+              const effectiveDeadline = caseItem.extendedDeadline || caseItem.appealDeadline;
+              return (
+                <div
+                  key={caseItem.id}
+                  className="rounded-xl p-3.5 border border-yellow-300 bg-white shadow-2xs flex flex-col justify-between gap-3 hover:border-yellow-500 transition"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 text-sm font-['Prompt'] tabular-nums truncate">
+                          ดำ {caseItem.blackCaseNo}
+                          {caseItem.redCaseNo ? ` / แดง ${caseItem.redCaseNo}` : ''}
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                          จำเลย: <span className="font-medium text-slate-800">{caseItem.defendant || '-'}</span>
+                          {caseItem.responsiblePerson ? ` · ${caseItem.responsiblePerson}` : ''}
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-amber-800 tabular-nums shrink-0 whitespace-nowrap">
+                        ห่าง {delayInfo.daysDifference} วัน
+                      </span>
+                    </div>
+
+                    <DocketNumbersStrip caseItem={caseItem} variant="light" />
+
+                    <div className="bg-yellow-50/90 border border-yellow-200 rounded-lg p-2.5 text-xs space-y-1 tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-yellow-900">วันที่ยื่นฟ้อง:</span>
+                        <span className="font-semibold text-slate-900">{formatThaiDate(caseItem.filingDate)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-yellow-900">วันพิพากษา (บันทึกไว้):</span>
+                        <span className="font-bold text-amber-800">{formatThaiDate(caseItem.judgmentDate)}</span>
+                      </div>
+                      {effectiveDeadline && (
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-yellow-200/80">
+                          <span className="text-yellow-900">ครบอุทธรณ์ 1 เดือน:</span>
+                          <span className="font-bold text-rose-700">{formatThaiDate(effectiveDeadline)}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                    <div className="flex items-center gap-1.5">
+                      {onRecordJudgment && (
+                        <button
+                          type="button"
+                          onClick={() => onRecordJudgment(caseItem)}
+                          className="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          title="เปิดหน้าบันทึกคำพิพากษาเพื่อตรวจสอบและแก้ไขวันพิพากษา"
+                        >
+                          <Scale className="w-3.5 h-3.5 shrink-0" />
+                          <span>แก้วันพิพากษา</span>
+                        </button>
+                      )}
+                      {onViewCaseDetail && (
+                        <button
+                          type="button"
+                          onClick={() => onViewCaseDetail(caseItem)}
+                          className="bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-semibold text-xs py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                          title="ดูรายละเอียดสำนวนทั้งหมด"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>ดูรายละเอียด</span>
+                        </button>
+                      )}
+                    </div>
+                    {onConfirmJudgmentDateGap && (
+                      <button
+                        type="button"
+                        onClick={() => onConfirmJudgmentDateGap(caseItem.id)}
+                        className="w-full bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-semibold text-[11px] py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        title="ยืนยันว่าศาลพิพากษาตามวันนี้จริง เพื่อหยุดการแจ้งเตือนสำหรับสำนวนนี้"
+                      >
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>ตรวจสอบแล้ว วันพิพากษาถูกต้อง (หยุดเตือน)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {delayedJudgmentAfterFilingCases.length > 6 && (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllDelayedJudgment((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-yellow-950 bg-white hover:bg-yellow-100 border border-yellow-400 rounded-xl transition cursor-pointer whitespace-nowrap"
+              >
+                {showAllDelayedJudgment ? (
+                  <>
+                    <ChevronUp className="w-4 h-4" />
+                    <span>ย่อรายการ (แสดง 6 สำนวนแรก)</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    <span>แสดงสำนวนที่ต้องตรวจสอบทั้งหมด ({delayedJudgmentAfterFilingCases.length} สำนวน)</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -401,21 +655,12 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                               {caseItem.filingDate ? formatThaiDate(caseItem.filingDate, { short: true }) : '-'}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-600 tabular-nums flex-wrap">
-                            <span>
-                              <span className="font-semibold text-blue-800">ส.1:</span>{' '}
-                              <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                                {caseItem.receivedNumberS1?.trim() || '-'}
-                              </span>
-                            </span>
-                            <span className="text-slate-300" aria-hidden="true">·</span>
-                            <span>
-                              <span className="font-semibold text-emerald-800">ส.4:</span>{' '}
-                              <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                                {caseItem.filingNumberS4?.trim() || '-'}
-                              </span>
-                            </span>
-                          </div>
+                          <DocketNumbersStrip
+                            caseItem={caseItem}
+                            variant="light"
+                            compact
+                            highlightField={group.field}
+                          />
                           <div className="text-[11px] text-slate-600 truncate">
                             จำเลย: <span className="font-medium text-slate-800">{caseItem.defendant || '-'}</span>
                             {caseItem.responsiblePerson ? ` · ${caseItem.responsiblePerson}` : ''}
@@ -534,22 +779,9 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       </span>
                     </div>
 
+                    <DocketNumbersStrip caseItem={caseItem} variant="dark-slate" className="mb-2" />
+
                     <div className="text-xs space-y-1.5 text-slate-300 bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/60 mb-3">
-                      <div className="flex items-center gap-2 text-[11px] text-slate-300 tabular-nums flex-wrap pb-1 border-b border-slate-700/40">
-                        <span>
-                          <span className="font-semibold text-blue-300">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-white' : 'text-slate-500'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-slate-600" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-300">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-white' : 'text-slate-500'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
-                      </div>
                       {caseItem.confessedDefendants && (
                         <div className="flex items-start gap-1">
                           <span className="text-yellow-400 font-semibold shrink-0">🟡 รับสารภาพ:</span>
@@ -675,22 +907,9 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       </span>
                     </div>
 
+                    <DocketNumbersStrip caseItem={caseItem} variant="dark-stone" className="mb-2" />
+
                     <div className="text-xs space-y-1.5 text-stone-300 bg-stone-950/70 p-2.5 rounded-lg border border-amber-900/40 mb-3">
-                      <div className="flex items-center gap-2 text-[11px] text-stone-300 tabular-nums flex-wrap pb-1 border-b border-stone-800">
-                        <span>
-                          <span className="font-semibold text-blue-300">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-white' : 'text-stone-500'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-stone-600" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-300">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-white' : 'text-stone-500'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
-                      </div>
                       <div className="flex items-start gap-1">
                         <span className="text-amber-400 font-semibold shrink-0">สถานะ:</span>
                         <span className="text-amber-200 font-medium">{alertInfo.reason}</span>
@@ -814,27 +1033,14 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       </span>
                     </div>
 
+                    <DocketNumbersStrip caseItem={caseItem} variant="light" className="mb-2" />
+
                     <div className="text-xs text-slate-700 space-y-1 mb-2.5">
                       <div className="font-medium text-slate-800 truncate" title={caseItem.court}>
                         📍 {caseItem.court}
                       </div>
                       <div className="text-slate-600 truncate text-[11px]">
                         <span className="font-medium text-slate-700">จำเลย:</span> {caseItem.defendant}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-600 tabular-nums flex-wrap">
-                        <span>
-                          <span className="font-semibold text-blue-800">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-800">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
                       </div>
                       <div className="bg-purple-50/90 border border-purple-200 rounded-lg p-2 text-[11px] text-purple-950 space-y-0.5">
                         <div className="flex justify-between">
@@ -910,22 +1116,22 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
 
       {/* 0.9 แจ้งเตือนสำนวนที่ยังไม่เลือกสถานะ (เตือนทุกๆ 5 วัน ให้ตรวจสอบว่ามีจำเลยให้การอย่างไร สถานะไหน) */}
       {pendingUnspecifiedAlertCases.length > 0 && (
-        <div className="bg-gradient-to-r from-rose-50 via-red-50 to-rose-100/90 border-2 border-rose-400 rounded-2xl p-4 sm:p-5 shadow-sm transition-all animate-in fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-rose-200/90 gap-2">
+        <div className="bg-gradient-to-r from-teal-50 via-emerald-50/50 to-teal-100/80 border-2 border-teal-500 rounded-2xl p-4 sm:p-5 shadow-sm transition-all animate-in fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-teal-200/90 gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-500/30 animate-pulse flex-shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-md shadow-teal-600/25 flex-shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-bold text-base sm:text-lg text-rose-950 font-['Prompt']">
+                  <h3 className="font-bold text-base sm:text-lg text-teal-950 font-['Prompt'] tabular-nums">
                     แจ้งเตือนสำนวนยังไม่เลือกสถานะ: พบ {pendingUnspecifiedAlertCases.length} สำนวนที่ต้องตรวจสอบคำให้การ
                   </h3>
-                  <span className="bg-rose-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-full shadow-xs">
+                  <span className="bg-teal-700 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md shadow-xs whitespace-nowrap">
                     เตือนทุก 5 วัน
                   </span>
                 </div>
-                <p className="text-xs text-rose-800 mt-0.5">
+                <p className="text-xs text-teal-900 mt-0.5">
                   สำนวนที่คุมการฟ้องไว้โดยยังไม่ระบุสถานะ จะได้รับการแจ้งเตือนทุกๆ 5 วัน เพื่อให้ตรวจสอบว่า <strong>จำเลยให้การอย่างไร</strong> (รับสารภาพ / ปฏิเสธ) หรือ <strong>อยู่ในสถานะไหน</strong>
                 </p>
               </div>
@@ -945,7 +1151,7 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
               return (
                 <div
                   key={caseItem.id}
-                  className="rounded-xl p-3.5 border-2 border-rose-300 bg-white shadow-xs flex flex-col justify-between transition hover:shadow-md"
+                  className="rounded-xl p-3.5 border-2 border-teal-300 bg-white shadow-xs flex flex-col justify-between transition hover:shadow-md hover:border-teal-400"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -969,10 +1175,12 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] bg-rose-600 text-white font-bold px-2 py-0.5 rounded-full shrink-0 shadow-2xs">
-                        🚨 รอบที่ {alertInfo.cycle}
+                      <span className="text-[11px] bg-teal-700 text-white font-bold px-2 py-0.5 rounded-md shrink-0 shadow-2xs tabular-nums whitespace-nowrap">
+                        รอบที่ {alertInfo.cycle}
                       </span>
                     </div>
+
+                    <DocketNumbersStrip caseItem={caseItem} variant="light" className="mb-2" />
 
                     <div className="text-xs text-slate-700 space-y-1 mb-2.5">
                       <div className="font-medium text-slate-800 truncate" title={caseItem.court}>
@@ -980,21 +1188,6 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       </div>
                       <div className="text-slate-600 truncate text-[11px]">
                         <span className="font-medium text-slate-700">จำเลย:</span> {caseItem.defendant}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-600 tabular-nums flex-wrap">
-                        <span>
-                          <span className="font-semibold text-blue-800">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-800">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
                       </div>
                       {caseItem.filingDate && (
                         <div className="text-slate-500 text-[11px]">
@@ -1004,17 +1197,17 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                     </div>
 
                     {/* กล่องข้อความแจ้งเตือน 5 วัน */}
-                    <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 text-[11px] text-rose-950 space-y-1 mb-3">
-                      <div className="flex items-center justify-between font-bold">
-                        <span className="text-rose-900">
+                    <div className="bg-teal-50/90 border border-teal-200 rounded-lg p-2.5 text-[11px] text-teal-950 space-y-1 mb-3">
+                      <div className="flex items-center justify-between font-bold tabular-nums">
+                        <span className="text-teal-900">
                           {alertInfo.badgeLabel}
                         </span>
-                        <span className="text-[10px] text-rose-600 font-medium">
-                          {alertInfo.isExactIntervalToday ? '🔥 ครบ 5 วันพอดีวันนี้' : `รอบถัดไปอีก ${alertInfo.daysUntilNextAlert} วัน`}
+                        <span className="text-[10px] text-teal-700 font-semibold">
+                          {alertInfo.isExactIntervalToday ? 'ครบ 5 วันพอดีวันนี้' : `รอบถัดไปอีก ${alertInfo.daysUntilNextAlert} วัน`}
                         </span>
                       </div>
-                      <div className="text-[10.5px] text-rose-800 leading-snug">
-                        ⚠️ <strong>คำแนะนำ:</strong> กรุณาตรวจสอบว่าจำเลยให้การอย่างไร และเลือกสถานะของสำนวนคดี
+                      <div className="text-[10.5px] text-teal-800 leading-snug">
+                        <strong>คำแนะนำ:</strong> กรุณาตรวจสอบว่าจำเลยให้การอย่างไร และเลือกสถานะของสำนวนคดี
                       </div>
                     </div>
                   </div>
@@ -1160,27 +1353,14 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       </span>
                     </div>
 
+                    <DocketNumbersStrip caseItem={caseItem} variant="light" className="mb-2" />
+
                     <div className="text-xs text-slate-700 space-y-1 mb-2.5">
                       <div className="font-medium text-slate-800 truncate" title={caseItem.court}>
                         📍 {caseItem.court}
                       </div>
                       <div className="text-slate-600 truncate text-[11px]">
                         <span className="font-medium text-slate-700">จำเลย:</span> {caseItem.defendant}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-600 tabular-nums flex-wrap">
-                        <span>
-                          <span className="font-semibold text-blue-800">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-800">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
                       </div>
                       {caseItem.requisitionNotes && (
                         <div className="text-orange-900 bg-orange-50 border border-orange-200/80 rounded px-2 py-1 text-[11px]">
@@ -1383,6 +1563,8 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       )}
                     </div>
 
+                    <DocketNumbersStrip caseItem={caseItem} variant="light" className="mb-2" />
+
                     {/* Court & Parties */}
                     <div className="text-xs text-slate-700 space-y-1 mb-2.5">
                       <div className="font-medium text-slate-800 truncate" title={caseItem.court}>
@@ -1393,21 +1575,6 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                       </div>
                       <div className="text-slate-600 truncate text-[11px]">
                         <span className="font-medium text-slate-700">จำเลย:</span> {caseItem.defendant}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-600 tabular-nums flex-wrap">
-                        <span>
-                          <span className="font-semibold text-blue-800">ส.1:</span>{' '}
-                          <span className={caseItem.receivedNumberS1?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.receivedNumberS1?.trim() || '-'}
-                          </span>
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">·</span>
-                        <span>
-                          <span className="font-semibold text-emerald-800">ส.4:</span>{' '}
-                          <span className={caseItem.filingNumberS4?.trim() ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {caseItem.filingNumberS4?.trim() || '-'}
-                          </span>
-                        </span>
                       </div>
                     </div>
 
