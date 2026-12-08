@@ -149,8 +149,12 @@ export function formatCaseForOfficeTsv(c: AppealCase): string {
 /**
  * Format multiple cases as TSV table with standard office header
  */
-export function formatCasesBatchForOfficeTsv(cases: AppealCase[], includeHeader: boolean = true): string {
-  const header = [
+export function formatCasesBatchForOfficeTsv(
+  cases: AppealCase[],
+  includeHeader: boolean = true,
+  includeIndex: boolean = true
+): string {
+  const baseHeaders = [
     'คดีดำ',
     'คดีแดง',
     'เลขรับ ส.1',
@@ -169,9 +173,12 @@ export function formatCasesBatchForOfficeTsv(cases: AppealCase[], includeHeader:
     'ผู้รับผิดชอบ',
     'สถานะสำนวน',
     'หมายเหตุ',
-  ].join('\t');
+  ];
+  const header = (includeIndex ? ['ลำดับ', ...baseHeaders] : baseHeaders).join('\t');
 
-  const rows = cases.map((c) => formatCaseForOfficeTsv(c));
+  const rows = cases.map((c, idx) =>
+    includeIndex ? `${idx + 1}\t${formatCaseForOfficeTsv(c)}` : formatCaseForOfficeTsv(c)
+  );
   if (includeHeader) {
     return [header, ...rows].join('\n');
   }

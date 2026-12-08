@@ -37,6 +37,29 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Active PIN sessions collection: tracks latest single-device session per PIN role
+    function isValidPinRole(sessionRole) {
+      return sessionRole == 'admin' || sessionRole == 'appeal_officer';
+    }
+
+    function isValidPinSession(data, sessionRole) {
+      return isValidPinRole(sessionRole)
+        && data.keys().hasAll(['role', 'sessionId', 'deviceLabel', 'loggedInAt', 'updatedAt'])
+        && data.keys().hasOnly(['role', 'sessionId', 'deviceLabel', 'loggedInAt', 'updatedAt'])
+        && data.role is string && data.role == sessionRole
+        && data.sessionId is string && data.sessionId.size() >= 8 && data.sessionId.size() <= 128
+        && data.deviceLabel is string && data.deviceLabel.size() <= 160
+        && data.loggedInAt is string && data.loggedInAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /pin_sessions/{sessionRole} {
+      allow get: if isValidPinRole(sessionRole);
+      allow list: if false;
+      allow create, update: if isValidPinSession(request.resource.data, sessionRole);
+      allow delete: if isValidPinRole(sessionRole);
+    }
+
     // Default deny all other paths
     match /{document=**} {
       allow read, write: if false;

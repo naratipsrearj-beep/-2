@@ -1,29 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  --app-font-scale: 1.05;
+  --app-font-scale: 0.875;
 }
 
 html {
-  font-size: calc(16px * var(--app-font-scale, 1.05));
-  letter-spacing: 0.012em;
+  font-size: calc(16px * var(--app-font-scale, 0.875));
+  letter-spacing: 0.01em;
+}
+
+html[data-font-size="compact"] {
+  --app-font-scale: 0.875;
 }
 
 html[data-font-size="normal"] {
-  --app-font-scale: 1.0;
+  --app-font-scale: 0.95;
 }
 
 html[data-font-size="large"] {
-  --app-font-scale: 1.08;
+  --app-font-scale: 1.04;
 }
 
 html[data-font-size="xlarge"] {
-  --app-font-scale: 1.16;
+  --app-font-scale: 1.12;
 }
 
 body {
   font-family: 'Sarabun', 'Prompt', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  line-height: 1.6;
+  line-height: 1.55;
   color: #0f172a;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -33,30 +37,30 @@ body {
 /* Ensure Thai headers and key titles use bold Prompt typography with relaxed tracking */
 h1, h2, h3, h4, h5, h6, .font-prompt {
   font-family: 'Prompt', 'Sarabun', sans-serif;
-  letter-spacing: 0.015em;
+  letter-spacing: 0.012em;
 }
 
-/* Ensure micro-labels (10px, 11px) have enough room for Thai upper tone marks and lower vowels */
+/* Proportionally scaled micro-labels so Thai upper tone marks and lower vowels stay crisp across UI scales */
 [class*="text-[10px]"] {
-  font-size: 11.5px !important;
-  line-height: 1.4 !important;
+  font-size: 0.72rem !important;
+  line-height: 1.35 !important;
 }
 
 [class*="text-[11px]"] {
-  font-size: 12.5px !important;
-  line-height: 1.45 !important;
+  font-size: 0.76rem !important;
+  line-height: 1.4 !important;
 }
 
-/* Slightly enhance default text-xs readability (~13px) */
+/* Crisp compact text-xs scaling cleanly with root font scale */
 .text-xs {
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: 0.785rem;
+  line-height: 1.45;
 }
 
 /* Improve form control legibility */
 button, input, select, textarea {
   font-family: inherit;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.008em;
 }
 
 /* Luminous highlight glow for case notes (หมายเหตุแต่ละสำนวน) */

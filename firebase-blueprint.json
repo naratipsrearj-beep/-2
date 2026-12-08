@@ -148,6 +148,19 @@
         "metadata": { "type": "object" }
       },
       "required": ["id", "timestamp", "actionType", "actionLabel", "actorName", "details"]
+    },
+    "pin_session": {
+      "title": "PinSession",
+      "description": "สถานะเซสชันล่าสุดสำหรับการเข้าสู่ระบบด้วยรหัส PIN (จำกัดใช้งานครั้งละ 1 เครื่องล่าสุดเท่านั้น)",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin", "appeal_officer"] },
+        "sessionId": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "deviceLabel": { "type": "string", "maxLength": 160 },
+        "loggedInAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["role", "sessionId", "deviceLabel", "loggedInAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -174,6 +187,10 @@
     "/activity_logs/{logId}": {
       "schema": "activity_log",
       "description": "บันทึกประวัติกิจกรรมและการกระทำสำคัญในระบบ (Activity Log & Audit Trail)"
+    },
+    "/pin_sessions/{sessionRole}": {
+      "schema": "pin_session",
+      "description": "เก็บ sessionId ล่าสุดของแต่ละสิทธิ์ PIN (admin / appeal_officer) เพื่อให้ใช้งานได้ครั้งละ 1 เครื่อง"
     }
   }
 }

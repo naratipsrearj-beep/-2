@@ -10,11 +10,61 @@ import {
   deleteDoc,
   writeBatch,
   getDocFromServer,
-  deleteField
+  deleteField,
+  runTransaction
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog } from '../types/appeal';
 import { isSampleCaseId } from './storageService';
+import { auth } from './auth';
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 // Initialize Firebase App & Firestore singleton
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
@@ -871,5 +921,129 @@ export async function seedInitialFirestoreDataIfEmpty(
   } catch (err) {
     console.warn('Error checking Firestore settings initialization:', err);
     return false;
+  }
+}
+
+// ==================== Single-Device PIN Session Management (Latest Login Wins) ====================
+
+export type PinSessionRole = 'admin' | 'appeal_officer';
+
+export interface PinSessionRecord {
+  role: PinSessionRole;
+  sessionId: string;
+  deviceLabel: string;
+  loggedInAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Claim the sole active session for a PIN role in Firestore (overwrites any previous device's sessionId).
+ */
+export async function claimPinSession(
+  role: PinSessionRole,
+  sessionId: string,
+  deviceLabel: string
+): Promise<PinSessionRecord> {
+  const path = `pin_sessions/${role}`;
+  const now = new Date().toISOString();
+  const payload: PinSessionRecord = {
+    role,
+    sessionId: sessionId.slice(0, 128),
+    deviceLabel: (deviceLabel || 'เว็บเบราว์เซอร์').slice(0, 160),
+    loggedInAt: now,
+    updatedAt: now,
+  };
+  try {
+    await setDoc(doc(db, 'pin_sessions', role), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Verify the active PIN session directly from Firestore server (used on boot/resume).
+ */
+export async function verifyPinSessionFromServer(
+  role: PinSessionRole
+): Promise<{ status: 'ok'; session: PinSessionRecord | null } | { status: 'offline' }> {
+  const path = `pin_sessions/${role}`;
+  try {
+    const snap = await getDocFromServer(doc(db, 'pin_sessions', role));
+    if (!snap.exists()) {
+      return { status: 'ok', session: null };
+    }
+    return { status: 'ok', session: snap.data() as PinSessionRecord };
+  } catch (error: any) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (
+      error?.code === 'unavailable' ||
+      msg.includes('client is offline') ||
+      msg.includes('Failed to get document because the client is offline')
+    ) {
+      return { status: 'offline' };
+    }
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+/**
+ * Subscribe in real time to the active session document for a PIN role.
+ * Any newer login on another device updates sessionId and triggers immediate sign-out on older devices.
+ */
+export function subscribeToPinSession(
+  role: PinSessionRole,
+  onData: (payload: {
+    session: PinSessionRecord | null;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `pin_sessions/${role}`;
+  const sessionDocRef = doc(db, 'pin_sessions', role);
+  return onSnapshot(
+    sessionDocRef,
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      onData({
+        session: snapshot.exists() ? (snapshot.data() as PinSessionRecord) : null,
+        fromCache: snapshot.metadata.fromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrappedErr: any) {
+        if (onError) onError(wrappedErr);
+      }
+    }
+  );
+}
+
+/**
+ * Release the active PIN session ONLY if it still belongs to the logging-out device's sessionId.
+ */
+export async function releasePinSession(
+  role: PinSessionRole,
+  sessionId: string
+): Promise<void> {
+  if (!sessionId) return;
+  const path = `pin_sessions/${role}`;
+  const sessionDocRef = doc(db, 'pin_sessions', role);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(sessionDocRef);
+      if (snap.exists() && snap.data()?.sessionId === sessionId) {
+        tx.delete(sessionDocRef);
+      }
+    });
+  } catch (error: any) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (error?.code === 'unavailable' || msg.includes('client is offline')) {
+      return;
+    }
+    console.warn('releasePinSession error:', msg);
   }
 }

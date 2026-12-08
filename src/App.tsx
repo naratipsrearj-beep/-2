@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 
 import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup } from './types/appeal';
-import { initAuth, googleSignIn, logout, getAccessToken, AppAuthUser, loginWithAdminPin, getSavedPinAdminSession, clearPinAdminSession } from './services/auth';
+import { initAuth, googleSignIn, logout, getAccessToken, AppAuthUser, loginWithAdminPin, getSavedPinAdminSession, clearPinAdminSession, getPinSessionStorageKey } from './services/auth';
 import {
   fetchAppealCases,
   appendAppealCase,
@@ -87,6 +87,11 @@ import {
   uploadAllLocalDataToFirestore,
   testConnectionStatus,
   FIREBASE_PROJECT_ID,
+  claimPinSession,
+  verifyPinSessionFromServer,
+  subscribeToPinSession,
+  releasePinSession,
+  PinSessionRole,
 } from './services/firestoreService';
 
 import { Header } from './components/Header';
@@ -111,7 +116,7 @@ import { CourtPetitionModal } from './components/CourtPetitionModal';
 import { EditCaseModal } from './components/EditCaseModal';
 import { RecordJudgmentModal } from './components/RecordJudgmentModal';
 import { JudgmentRecheckModal } from './components/JudgmentRecheckModal';
-import { LoginScreen } from './components/LoginScreen';
+import { LoginScreen, PinTakeoverNotice } from './components/LoginScreen';
 import { UserPermissionsModal } from './components/UserPermissionsModal';
 import { RequestEditModal } from './components/RequestEditModal';
 import { AdminLoginModal } from './components/AdminLoginModal';
@@ -145,8 +150,12 @@ export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [authInitializing, setAuthInitializing] = useState(true);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isPinLoggingIn, setIsPinLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [pinTakeoverNotice, setPinTakeoverNotice] = useState<PinTakeoverNotice | null>(null);
   const [isAdminPinModalOpen, setIsAdminPinModalOpen] = useState(false);
+  const isClaimingPinRef = React.useRef(false);
+  const isVoluntaryLogoutRef = React.useRef(false);
 
   // Firestore Project Settings & Permissions
   const [projectSettings, setProjectSettings] = useState<ProjectSettings>(DEFAULT_SETTINGS);
@@ -174,6 +183,12 @@ export default function App() {
   };
 
   useEffect(() => {
+    const savedScale = localStorage.getItem('app_ui_scale');
+    const initialScale =
+      savedScale === 'compact' || savedScale === 'normal' || savedScale === 'large' || savedScale === 'xlarge'
+        ? savedScale
+        : 'compact';
+    document.documentElement.setAttribute('data-font-size', initialScale);
     checkConnection();
   }, []);
 
@@ -707,6 +722,7 @@ export default function App() {
 
   // Initial Load from localStorage & Initialize Auth
   useEffect(() => {
+    let isMounted = true;
     const loadedCases = getSavedCases();
     setCases(loadedCases);
 
@@ -722,30 +738,163 @@ export default function App() {
       setActiveDutyRosterId(loadedRosters[0].id);
     }
 
-    // Initialize Auth Listener & Check Saved PIN Session
+    // Initialize Auth Listener & Verify Saved PIN Session against Firestore Server
     const savedPinSession = getSavedPinAdminSession();
-    if (savedPinSession) {
-      setUser(savedPinSession);
-      setAuthInitializing(false);
+    let pinCheckPending = Boolean(savedPinSession && savedPinSession.pinRole && savedPinSession.pinSessionId);
+
+    if (savedPinSession && savedPinSession.pinRole && savedPinSession.pinSessionId) {
+      const savedRole = savedPinSession.pinRole;
+      const savedSessionId = savedPinSession.pinSessionId;
+      verifyPinSessionFromServer(savedRole)
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.status === 'ok') {
+            if (!res.session || res.session.sessionId !== savedSessionId) {
+              clearPinAdminSession();
+              setUser(null);
+              setPinTakeoverNotice({
+                roleLabel: savedRole === 'admin' ? 'ผู้ดูแลระบบ (Admin PIN)' : 'เจ้าหน้าที่คุมอุทธรณ์ (PIN)',
+                deviceLabel: res.session?.deviceLabel,
+                loggedInAt: res.session?.loggedInAt,
+                isCleared: !res.session,
+              });
+            } else {
+              setUser(savedPinSession);
+            }
+          } else {
+            // Offline fallback: retain session until server sync resumes
+            setUser(savedPinSession);
+          }
+        })
+        .catch((err) => {
+          console.warn('Boot PIN session verification error:', err);
+          if (!isMounted) return;
+          setUser(savedPinSession);
+        })
+        .finally(() => {
+          pinCheckPending = false;
+          if (isMounted) setAuthInitializing(false);
+        });
     }
 
     const unsubscribe = initAuth(
       (currentUser, accessToken) => {
+        if (!isMounted) return;
         setUser(currentUser);
         setToken(accessToken || null);
-        setAuthInitializing(false);
+        if (!pinCheckPending) {
+          setAuthInitializing(false);
+        }
       },
       () => {
+        if (!isMounted) return;
         if (!getSavedPinAdminSession()) {
           setUser(null);
           setToken(null);
         }
-        setAuthInitializing(false);
+        if (!pinCheckPending) {
+          setAuthInitializing(false);
+        }
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
   }, []);
+
+  // Single-Device PIN Session Enforcement (Latest Login Wins across devices & tabs)
+  const activePinAuthUser = isPinAdmin || isPinAppealOfficer ? (user as AppAuthUser) : null;
+  const activePinRole: PinSessionRole | undefined = activePinAuthUser
+    ? activePinAuthUser.pinRole || (isPinAdmin ? 'admin' : 'appeal_officer')
+    : undefined;
+  const activePinSessionId = activePinAuthUser?.pinSessionId;
+
+  useEffect(() => {
+    if (!activePinRole || !activePinSessionId) return;
+
+    const roleLabel =
+      activePinRole === 'admin' ? 'ผู้ดูแลระบบ (Admin PIN)' : 'เจ้าหน้าที่คุมอุทธรณ์ (PIN)';
+
+    const forceSignOutDisplacedPinSession = (notice: PinTakeoverNotice) => {
+      clearPinAdminSession(activePinRole);
+      setIsAdminPinModalOpen(false);
+      setUser(null);
+      setToken(null);
+      setPinTakeoverNotice(notice);
+      showToast('ระบบออกจากระบบอัตโนมัติ เนื่องจากมีการเข้าใช้งานรหัส PIN นี้จากเครื่องอื่นล่าสุด');
+    };
+
+    const unsubPinSession = subscribeToPinSession(
+      activePinRole,
+      ({ session, fromCache, hasPendingWrites }) => {
+        if (isClaimingPinRef.current || isVoluntaryLogoutRef.current || hasPendingWrites) {
+          return;
+        }
+        // Only enforce against server-confirmed snapshots to avoid stale local cache false positives
+        if (fromCache) return;
+
+        if (!session) {
+          forceSignOutDisplacedPinSession({
+            roleLabel,
+            isCleared: true,
+          });
+          return;
+        }
+
+        if (session.sessionId !== activePinSessionId) {
+          forceSignOutDisplacedPinSession({
+            roleLabel,
+            deviceLabel: session.deviceLabel,
+            loggedInAt: session.loggedInAt,
+          });
+        }
+      },
+      (err) => {
+        console.warn('Real-time PIN session watchdog error:', err);
+      }
+    );
+
+    // Enforce latest-login-wins per PIN role across tabs (different PIN roles stay independent)
+    const roleStorageKey = getPinSessionStorageKey(activePinRole);
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key !== roleStorageKey) return;
+      if (isClaimingPinRef.current || isVoluntaryLogoutRef.current) return;
+
+      if (!e.newValue) {
+        forceSignOutDisplacedPinSession({
+          roleLabel,
+          isCleared: true,
+        });
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(e.newValue) as AppAuthUser;
+        if (
+          parsed?.pinRole === activePinRole &&
+          parsed?.pinSessionId &&
+          parsed.pinSessionId !== activePinSessionId
+        ) {
+          forceSignOutDisplacedPinSession({
+            roleLabel,
+            deviceLabel: parsed.deviceLabel || 'แท็บอื่นในเบราว์เซอร์เดียวกัน',
+            loggedInAt: parsed.loggedInAt,
+          });
+        }
+      } catch {
+        // Ignore malformed storage values
+      }
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+
+    return () => {
+      unsubPinSession();
+      window.removeEventListener('storage', handleStorageSync);
+    };
+  }, [activePinRole, activePinSessionId]);
 
   // Real-time Firestore Subscriptions (active for all users, live sync across all devices)
   useEffect(() => {
@@ -907,21 +1056,72 @@ export default function App() {
     }
   };
 
-  const handlePinLogin = (pin: string) => {
+  const handlePinLogin = async (pin: string): Promise<{ success: boolean; error?: string }> => {
+    isClaimingPinRef.current = true;
+    setIsPinLoggingIn(true);
+    let attemptedRole: PinSessionRole | undefined;
     try {
       const pinUser = loginWithAdminPin(pin, projectSettings.adminPin || DEFAULT_ADMIN_PIN);
+      const pinRole: PinSessionRole = pinUser.pinRole || (pinUser.isPinAdmin ? 'admin' : 'appeal_officer');
+      attemptedRole = pinRole;
+      const sessionId = pinUser.pinSessionId!;
+      const deviceLabel = pinUser.deviceLabel || 'เว็บเบราว์เซอร์';
+
+      await claimPinSession(pinRole, sessionId, deviceLabel);
+
+      setPinTakeoverNotice(null);
+      setLoginError(null);
       setUser(pinUser);
+
+      recordCriticalActivity({
+        actionType: 'pin_login',
+        actionLabel: pinRole === 'admin' ? 'ล็อกอิน Admin PIN (เครื่องล่าสุด)' : 'ล็อกอิน จนท.คุมอุทธรณ์ PIN (เครื่องล่าสุด)',
+        actorName: pinUser.displayName || (pinRole === 'admin' ? 'ผู้ดูแลระบบ (Admin PIN)' : 'เจ้าหน้าที่คุมอุทธรณ์ (PIN)'),
+        actorRole: pinRole,
+        targetTitle: deviceLabel,
+        details: `เข้าสู่ระบบด้วยรหัส PIN (${pinRole === 'admin' ? 'ผู้ดูแลระบบ' : 'เจ้าหน้าที่คุมอุทธรณ์'}) จากอุปกรณ์: ${deviceLabel} (จำกัด 1 เครื่องต่อรหัส PIN นี้)`,
+        metadata: {
+          pinRole,
+          deviceLabel,
+          sessionIdPrefix: sessionId.slice(0, 12),
+        },
+      })
+        .then((newLog) => {
+          setActivityLogs((prev) => {
+            const updated = [newLog, ...prev.filter((l) => l.id !== newLog.id)];
+            saveActivityLogs(updated);
+            return updated;
+          });
+        })
+        .catch((err) => console.warn('pin_login activity log error:', err));
+
       if (pinUser.isPinAppealOfficer || pin.trim() === '000111') {
-        showToast('เข้าสู่ระบบสำเร็จในฐานะ: เจ้าหน้าที่คุมอุทธรณ์ (มีอำนาจในการกดเสร็จสิ้น และตรวจดูสำนวนในระบบ)');
+        showToast('เข้าสู่ระบบสำเร็จ: เจ้าหน้าที่คุมอุทธรณ์ (ใช้งานได้ 1 เครื่องสำหรับรหัส PIN นี้)');
       } else {
-        showToast('เข้าสู่ระบบในสถานะแอดมินเรียบร้อยแล้ว (มีสิทธิ์แก้ไขข้อมูลทั้งหมด)');
+        showToast('เข้าสู่ระบบสำเร็จ: ผู้ดูแลระบบ (ใช้งานได้ 1 เครื่องสำหรับรหัส PIN นี้)');
       }
+      return { success: true };
     } catch (err: any) {
-      showToast(err.message || 'รหัส PIN ไม่ถูกต้อง');
+      if (attemptedRole) {
+        clearPinAdminSession(attemptedRole);
+      }
+      const rawMsg = err?.message || 'รหัส PIN ไม่ถูกต้อง หรือไม่สามารถยืนยันเซสชันได้';
+      let friendlyMsg = rawMsg;
+      if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
+        friendlyMsg = 'ไม่สามารถยืนยันเซสชันเครื่องเดียวได้ เนื่องจากสิทธิ์ Firestore Rules ยังไม่อนุญาต';
+      } else if (rawMsg.includes('offline') || rawMsg.includes('unavailable')) {
+        friendlyMsg = 'ไม่สามารถยืนยันเซสชันเครื่องเดียวได้ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ต';
+      }
+      showToast(friendlyMsg);
+      return { success: false, error: friendlyMsg };
+    } finally {
+      isClaimingPinRef.current = false;
+      setIsPinLoggingIn(false);
     }
   };
 
   const handleGuestLogin = () => {
+    setPinTakeoverNotice(null);
     setUser({
       uid: 'viewer-guest',
       email: null,
@@ -933,11 +1133,26 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await logout();
-    clearPinAdminSession();
-    setUser(null);
-    setToken(null);
-    showToast('ออกจากระบบเรียบร้อยแล้ว');
+    isVoluntaryLogoutRef.current = true;
+    const currentPinUser = isPinAdmin || isPinAppealOfficer ? (user as AppAuthUser) : null;
+    const currentPinRole: PinSessionRole | undefined = currentPinUser
+      ? currentPinUser.pinRole || (isPinAdmin ? 'admin' : 'appeal_officer')
+      : undefined;
+    const currentPinSessionId = currentPinUser?.pinSessionId;
+
+    try {
+      if (currentPinRole && currentPinSessionId) {
+        await releasePinSession(currentPinRole, currentPinSessionId);
+      }
+      await logout(currentPinRole);
+      clearPinAdminSession(currentPinRole);
+      setPinTakeoverNotice(null);
+      setUser(null);
+      setToken(null);
+      showToast('ออกจากระบบเรียบร้อยแล้ว');
+    } finally {
+      isVoluntaryLogoutRef.current = false;
+    }
   };
 
   const handleUpdateAdminPin = async (newPin: string) => {
@@ -1482,6 +1697,62 @@ export default function App() {
     );
 
     showToast(`ยืนยันวันพิพากษาคดีดำ ${targetCase.blackCaseNo} ถูกต้องแล้ว (หยุดเตือนสำหรับสำนวนนี้)`);
+  };
+
+  // หยุดแจ้งเตือนแยกฟ้องสำหรับสำนวนที่ศาลไม่ได้สั่งแยกฟ้อง
+  const handleDismissSeveredAlert = async (caseId: string) => {
+    const targetCase = cases.find((c) => c.id === caseId);
+    if (!targetCase) return;
+
+    const updatedCase: AppealCase = {
+      ...targetCase,
+      severedAlertDismissed: true,
+      severedAlertDismissedAt: new Date().toISOString(),
+      severedAlertDismissedReason: 'ศาลไม่ได้สั่งแยกฟ้อง',
+      updatedAt: new Date().toISOString(),
+    };
+
+    const newCases = cases.map((c) => (c.id === caseId ? updatedCase : c));
+    setCases(newCases);
+    saveCases(newCases);
+    saveCaseToFirestore(updatedCase).catch((e) => console.warn('Firestore dismiss severed alert error:', e));
+
+    const rev = recordCaseRevision(
+      targetCase,
+      updatedCase,
+      {
+        name: user?.displayName || (isPinAdmin ? 'Admin (PIN)' : isPinAppealOfficer ? 'จนท.คุมอุทธรณ์' : 'ผู้ใช้งาน'),
+        role: userRole,
+        email: user?.email || undefined,
+      },
+      'status_change',
+      'หยุดเตือนแยกฟ้อง (ศาลไม่ได้สั่งแยกฟ้อง)'
+    );
+    if (rev) setRevisions(getSavedRevisions());
+
+    pushUndoEntry(
+      {
+        type: 'update_cases',
+        label: `หยุดเตือนแยกฟ้อง ${targetCase.blackCaseNo} (ศาลไม่ได้สั่งแยกฟ้อง)`,
+        requiredRole: 'complete',
+        caseSnapshots: [{ caseId, before: targetCase, after: updatedCase }],
+      },
+      `หยุดเตือนแยกฟ้องคดีดำ ${targetCase.blackCaseNo} แล้ว (ศาลไม่ได้สั่งแยกฟ้อง)`
+    );
+
+    logAction(
+      'case_updated',
+      'หยุดเตือนแยกฟ้อง',
+      `คดีดำ ${targetCase.blackCaseNo}`,
+      'หยุดการแจ้งเตือนแยกฟ้องเนื่องจากศาลไม่ได้สั่งแยกฟ้อง',
+      {
+        blackCaseNo: targetCase.blackCaseNo,
+        reason: 'ศาลไม่ได้สั่งแยกฟ้อง',
+      },
+      caseId
+    );
+
+    showToast(`หยุดการแจ้งเตือนแยกฟ้องคดีดำ ${targetCase.blackCaseNo} แล้ว (ศาลไม่ได้สั่งแยกฟ้อง)`);
   };
 
   // Reopen Case if marked complete by mistake
@@ -3044,7 +3315,10 @@ export default function App() {
         onPinLogin={handlePinLogin}
         onGuestLogin={handleGuestLogin}
         isLoggingIn={isLoggingIn}
+        isPinLoggingIn={isPinLoggingIn}
         loginError={loginError}
+        pinTakeoverNotice={pinTakeoverNotice}
+        onDismissTakeoverNotice={() => setPinTakeoverNotice(null)}
         adminPin={projectSettings.adminPin || DEFAULT_ADMIN_PIN}
       />
     );
@@ -3237,6 +3511,8 @@ export default function App() {
           onExtendDeadline={(caseItem) => setSelectedCaseForExtend(caseItem)}
           onConfirmNoAppeal={handleConfirmNoAppeal}
           onConfirmJudgmentDateGap={handleConfirmJudgmentDateGap}
+          onDismissSeveredAlert={handleDismissSeveredAlert}
+          onSubmitToDuty={handleToggleSubmitToDuty}
           onSyncCalendar={handleSyncCalendarSingle}
           onSendEmailAlert={(caseItem) => setSelectedCaseForEmailAlert(caseItem)}
           onSendAllUrgentEmails={handleSendAllUrgentEmails}

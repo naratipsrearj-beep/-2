@@ -324,7 +324,7 @@ export const DailyFilingGroupView: React.FC<DailyFilingGroupViewProps> = ({
                     <span className="font-bold text-slate-900 font-['Prompt'] text-sm sm:text-base">
                       {dateKey === 'ไม่ระบุวันฟ้อง' ? 'ไม่ระบุวันฟ้อง' : `ยื่นฟ้องวันที่: ${formatThaiDate(dateKey, { short: false })}`}
                     </span>
-                    <span className="text-xs bg-slate-200/80 text-slate-700 font-medium px-2 py-0.5 rounded-full">
+                    <span className="text-xs bg-slate-200/80 text-slate-800 font-bold px-2.5 py-0.5 rounded-md tabular-nums whitespace-nowrap">
                       {casesInGroup.length} สำนวน
                     </span>
                   </div>
@@ -380,9 +380,11 @@ export const DailyFilingGroupView: React.FC<DailyFilingGroupViewProps> = ({
               </div>
 
               {/* Group Body: List of cases */}
-              {open && (
+              {open && (() => {
+                const displayedCases = filterOnlyActive ? casesInGroup.filter((c) => !c.isCompleted) : casesInGroup;
+                return (
                 <div className="divide-y divide-slate-100 border-t border-slate-200/70">
-                  {(filterOnlyActive ? casesInGroup.filter((c) => !c.isCompleted) : casesInGroup).map((caseItem) => {
+                  {displayedCases.map((caseItem, idx) => {
                     const daysLeft = getDaysRemaining(caseItem);
                     const urgency = getAppealUrgency(caseItem);
                     const isCompleted = caseItem.isCompleted;
@@ -406,6 +408,12 @@ export const DailyFilingGroupView: React.FC<DailyFilingGroupViewProps> = ({
                                 <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3.5]" />
                               </span>
                             )}
+                            <span
+                              className="px-2 h-6 rounded-md text-xs font-mono tabular-nums font-bold bg-slate-200/90 text-slate-800 border border-slate-300/70 inline-flex items-center justify-center shrink-0"
+                              title={`สำนวนที่ ${idx + 1} จาก ${displayedCases.length} สำนวนในวันนี้`}
+                            >
+                              {idx + 1}/{displayedCases.length}
+                            </span>
                             <span className="font-extrabold text-slate-950 font-['Prompt'] text-base sm:text-lg tracking-tight">
                               ดำ {caseItem.blackCaseNo}
                             </span>
@@ -825,7 +833,8 @@ export const DailyFilingGroupView: React.FC<DailyFilingGroupViewProps> = ({
                     );
                   })}
                 </div>
-              )}
+                );
+              })()}
             </div>
           );
         })

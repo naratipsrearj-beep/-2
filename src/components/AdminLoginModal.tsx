@@ -5,7 +5,7 @@ import { DEFAULT_ADMIN_PIN, APPEAL_OFFICER_PIN } from '../services/firestoreServ
 interface AdminLoginModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (pin: string) => void;
+  onSuccess: (pin: string) => Promise<{ success: boolean; error?: string }>;
   adminPin?: string;
 }
 
@@ -19,41 +19,44 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [showPin, setShowPin] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successRole, setSuccessRole] = useState<'admin' | 'officer' | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage(null);
 
     const cleanInput = pinInput.trim();
     const cleanExpected = (adminPin || DEFAULT_ADMIN_PIN).trim();
+    const isOfficer = cleanInput === APPEAL_OFFICER_PIN || cleanInput === '000111';
+    const isAdmin = cleanInput === cleanExpected || cleanInput === '951753';
 
-    // 1. เจ้าหน้าที่คุมอุทธรณ์ (PIN: 000111)
-    if (cleanInput === APPEAL_OFFICER_PIN || cleanInput === '000111') {
-      setSuccessRole('officer');
-      setTimeout(() => {
-        onSuccess(cleanInput);
-        onClose();
-        setSuccessRole(null);
-        setPinInput('');
-      }, 500);
+    if (!isOfficer && !isAdmin) {
+      setErrorMessage('รหัส PIN ไม่ถูกต้อง โปรดตรวจสอบรหัสผ่านอีกครั้ง');
       return;
     }
 
-    // 2. แอดมิน (PIN: 951753 หรือรหัสที่ตั้งไว้)
-    if (cleanInput === cleanExpected || cleanInput === '951753') {
-      setSuccessRole('admin');
-      setTimeout(() => {
-        onSuccess(cleanInput);
-        onClose();
-        setSuccessRole(null);
-        setPinInput('');
-      }, 500);
-      return;
+    setIsSubmitting(true);
+    try {
+      const result = await onSuccess(cleanInput);
+      if (result.success) {
+        setSuccessRole(isOfficer ? 'officer' : 'admin');
+        setTimeout(() => {
+          onClose();
+          setSuccessRole(null);
+          setPinInput('');
+          setIsSubmitting(false);
+        }, 450);
+      } else {
+        setErrorMessage(result.error || 'ไม่สามารถยืนยันเซสชัน PIN ได้ โปรดลองอีกครั้ง');
+        setIsSubmitting(false);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'เกิดข้อผิดพลาดในการเข้าสู่ระบบ');
+      setIsSubmitting(false);
     }
-
-    setErrorMessage('รหัส PIN ไม่ถูกต้อง โปรดตรวจสอบรหัสผ่านอีกครั้ง');
   };
 
   return (
@@ -80,7 +83,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer"
+            disabled={isSubmitting}
+            className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
@@ -109,6 +113,13 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                 </span>
               </div>
             </div>
+
+            <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-amber-200/90">
+              <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+              <span>
+                จำกัดการใช้งานครั้งละ 1 เครื่องต่อ 1 รหัส PIN หากเข้าด้วยรหัส PIN เดียวกันจากเครื่องอื่น เครื่องก่อนหน้าจะถูกออกจากระบบอัตโนมัติ (หากคนละรหัส PIN สามารถใช้พร้อมกันได้)
+              </span>
+            </div>
           </div>
 
           <div>
@@ -122,13 +133,14 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                 maxLength={10}
                 required
                 autoFocus
+                disabled={isSubmitting}
                 placeholder="กรอกรหัสผ่าน PIN (เฉพาะผู้มีรหัส)"
                 value={pinInput}
                 onChange={(e) => {
                   setPinInput(e.target.value);
                   if (errorMessage) setErrorMessage(null);
                 }}
-                className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-4 py-3 text-white text-base tracking-widest font-mono focus:outline-hidden focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition placeholder:text-slate-600 placeholder:text-sm placeholder:tracking-normal"
+                className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-4 py-3 text-white text-base tracking-widest font-mono focus:outline-hidden focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition placeholder:text-slate-600 placeholder:text-sm placeholder:tracking-normal disabled:opacity-60"
               />
               <button
                 type="button"
@@ -165,17 +177,18 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl transition cursor-pointer"
+              disabled={isSubmitting}
+              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl transition cursor-pointer disabled:opacity-50"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              disabled={Boolean(successRole) || !pinInput.trim()}
+              disabled={isSubmitting || Boolean(successRole) || !pinInput.trim()}
               className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-bold rounded-xl shadow-lg shadow-amber-500/20 transition disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
             >
               <KeyRound className="w-4 h-4" />
-              <span>ยืนยันรหัสผ่าน PIN</span>
+              <span>{isSubmitting && !successRole ? 'กำลังตรวจสอบเซสชัน...' : 'ยืนยันรหัสผ่าน PIN'}</span>
             </button>
           </div>
         </form>

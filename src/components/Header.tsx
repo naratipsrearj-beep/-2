@@ -91,15 +91,19 @@ export const Header: React.FC<HeaderProps> = ({
   const isPinAdmin = Boolean((user as AppAuthUser)?.isPinAdmin);
   const isPinAppealOfficer = Boolean((user as AppAuthUser)?.isPinAppealOfficer);
 
-  // Font size setting ('normal' | 'large' | 'xlarge'), defaulting to 'large' for comfortable reading
-  const [fontSize, setFontSizeState] = React.useState<'normal' | 'large' | 'xlarge'>(() => {
-    return (localStorage.getItem('app_font_size') as 'normal' | 'large' | 'xlarge') || 'large';
+  // UI scale setting ('compact' | 'normal' | 'large' | 'xlarge'), defaulting to 'compact'
+  const [fontSize, setFontSizeState] = React.useState<'compact' | 'normal' | 'large' | 'xlarge'>(() => {
+    const saved = localStorage.getItem('app_ui_scale');
+    if (saved === 'compact' || saved === 'normal' || saved === 'large' || saved === 'xlarge') {
+      return saved;
+    }
+    return 'compact';
   });
 
-  const handleSetFontSize = (size: 'normal' | 'large' | 'xlarge') => {
+  const handleSetFontSize = (size: 'compact' | 'normal' | 'large' | 'xlarge') => {
     setFontSizeState(size);
     document.documentElement.setAttribute('data-font-size', size);
-    localStorage.setItem('app_font_size', size);
+    localStorage.setItem('app_ui_scale', size);
   };
 
   React.useEffect(() => {
@@ -155,15 +159,27 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Right Side: Font Size, Duty Officer, Google Sheets Connection & Auth */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Font Size Adjuster (ขนาดตัวอักษร) */}
+            {/* Font Size / UI Scale Adjuster (ปรับขนาด UI) */}
             <div
               className="inline-flex items-center bg-slate-800/90 border border-slate-700/80 rounded-lg p-0.5 text-xs text-slate-300 shadow-2xs"
-              title="ปรับขนาดตัวอักษร UI ให้อ่านง่ายและตัวใหญ่ขึ้น"
+              title="ปรับขนาดหน้าจอและตัวอักษร UI"
             >
               <div className="px-1.5 py-0.5 text-[11px] text-slate-400 font-semibold flex items-center gap-1">
                 <Type className="w-3 h-3 text-amber-400" />
                 <span className="hidden sm:inline">ขนาด:</span>
               </div>
+              <button
+                type="button"
+                onClick={() => handleSetFontSize('compact')}
+                className={`px-2 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${
+                  fontSize === 'compact'
+                    ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+                title="ขนาดเล็กกะทัดรัด (ค่าเริ่มต้น)"
+              >
+                เล็ก
+              </button>
               <button
                 type="button"
                 onClick={() => handleSetFontSize('normal')}
@@ -172,7 +188,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
                     : 'text-slate-400 hover:text-white'
                 }`}
-                title="ขนาดปกติ (100%)"
+                title="ขนาดปกติ"
               >
                 ปกติ
               </button>
@@ -184,7 +200,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
                     : 'text-slate-400 hover:text-white'
                 }`}
-                title="ขนาดใหญ่ขึ้น อ่านสบายตา (แนะนำ)"
+                title="ขนาดใหญ่ขึ้น อ่านสบายตา"
               >
                 ใหญ่
               </button>
@@ -196,7 +212,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
                     : 'text-slate-400 hover:text-white'
                 }`}
-                title="ขนาดใหญ่พิเศษ (116%)"
+                title="ขนาดใหญ่พิเศษ"
               >
                 ใหญ่+
               </button>
@@ -510,16 +526,22 @@ export const Header: React.FC<HeaderProps> = ({
                   {/* Role pill */}
                   <div className="text-[9px] font-bold tracking-wide">
                     {role === 'admin' ? (
-                      <span className="text-amber-400 flex items-center gap-0.5">
-                        <span>👑 {isPinAdmin ? 'แอดมิน (PIN)' : 'แอดมินหลัก'}</span>
+                      <span
+                        className="text-amber-400 flex items-center gap-0.5"
+                        title={isPinAdmin ? 'ใช้งานด้วย PIN ได้ครั้งละ 1 เครื่องที่ล็อกอินล่าสุด' : undefined}
+                      >
+                        <span>👑 {isPinAdmin ? 'แอดมิน (PIN • 1 เครื่อง)' : 'แอดมินหลัก'}</span>
                       </span>
                     ) : role === 'editor' ? (
                       <span className="text-emerald-400 flex items-center gap-0.5">
                         <span>✍️ ผู้ร่วมแก้ไข</span>
                       </span>
                     ) : role === 'appeal_officer' ? (
-                      <span className="text-purple-300 flex items-center gap-0.5">
-                        <span>⚖️ จนท.คุมอุทธรณ์ {isPinAppealOfficer ? '(PIN)' : ''}</span>
+                      <span
+                        className="text-purple-300 flex items-center gap-0.5"
+                        title={isPinAppealOfficer ? 'ใช้งานด้วย PIN ได้ครั้งละ 1 เครื่องที่ล็อกอินล่าสุด' : undefined}
+                      >
+                        <span>⚖️ จนท.คุมอุทธรณ์ {isPinAppealOfficer ? '(PIN • 1 เครื่อง)' : ''}</span>
                       </span>
                     ) : (
                       <span className="text-blue-300 flex items-center gap-0.5">

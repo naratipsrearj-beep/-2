@@ -1,13 +1,23 @@
 import React, { useState } from 'react';
-import { Scale, ShieldCheck, Users, Eye, EyeOff, Sparkles, AlertCircle, ArrowRight, Lock, Copy, Check, KeyRound, Shield } from 'lucide-react';
+import { Scale, ShieldCheck, Users, Eye, EyeOff, Sparkles, AlertCircle, ArrowRight, Lock, Copy, Check, KeyRound, Shield, ShieldAlert, X } from 'lucide-react';
 import { ADMIN_EMAIL, DEFAULT_ADMIN_PIN } from '../services/firestoreService';
+
+export interface PinTakeoverNotice {
+  roleLabel: string;
+  deviceLabel?: string;
+  loggedInAt?: string;
+  isCleared?: boolean;
+}
 
 interface LoginScreenProps {
   onLogin: () => Promise<void>;
-  onPinLogin: (pin: string) => void;
+  onPinLogin: (pin: string) => Promise<{ success: boolean; error?: string }>;
   onGuestLogin?: () => void;
   isLoggingIn: boolean;
+  isPinLoggingIn?: boolean;
   loginError?: string | null;
+  pinTakeoverNotice?: PinTakeoverNotice | null;
+  onDismissTakeoverNotice?: () => void;
   adminPin?: string;
 }
 
@@ -16,7 +26,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onPinLogin,
   onGuestLogin,
   isLoggingIn,
+  isPinLoggingIn = false,
   loginError,
+  pinTakeoverNotice,
+  onDismissTakeoverNotice,
   adminPin = DEFAULT_ADMIN_PIN,
 }) => {
   const [pinInput, setPinInput] = useState('');
@@ -33,16 +46,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setTimeout(() => setHasCopied(false), 3000);
   };
 
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPinLoggingIn) return;
     setPinError(null);
     const clean = pinInput.trim();
     const expected = (adminPin || DEFAULT_ADMIN_PIN).trim();
 
     if (clean === '000111' || clean === expected || clean === '951753') {
-      onPinLogin(clean);
+      const result = await onPinLogin(clean);
+      if (!result.success) {
+        setPinError(result.error || 'ไม่สามารถเข้าสู่ระบบด้วย PIN ได้ โปรดลองอีกครั้ง');
+      }
     } else {
       setPinError('รหัสผ่าน PIN ไม่ถูกต้อง โปรดตรวจสอบรหัสผ่านอีกครั้ง');
+    }
+  };
+
+  const formatTakeoverTime = (iso?: string) => {
+    if (!iso) return '';
+    try {
+      return new Intl.DateTimeFormat('th-TH', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(iso));
+    } catch {
+      return '';
     }
   };
 
@@ -70,6 +99,47 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <span>อัปเดตข้อมูลเป็นปัจจุบันแบบ Real-time</span>
           </div>
         </div>
+
+        {/* Single-Device PIN Takeover Alert Banner */}
+        {pinTakeoverNotice && (
+          <div className="mb-5 bg-rose-500/15 border-2 border-rose-500/50 rounded-2xl p-3.5 text-xs text-rose-100 shadow-lg shadow-rose-950/30">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-bold text-rose-200 font-['Prompt'] text-[13px]">
+                    ระบบออกจากระบบบนเครื่องนี้โดยอัตโนมัติ
+                  </div>
+                  <p className="leading-relaxed text-rose-100/90">
+                    {pinTakeoverNotice.isCleared
+                      ? `เซสชัน PIN (${pinTakeoverNotice.roleLabel}) ถูกปิดการใช้งานหรือหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง`
+                      : `มีการเข้าสู่ระบบด้วยรหัส PIN (${pinTakeoverNotice.roleLabel}) จากเครื่องอื่นล่าสุด ระบบจึงจำกัดให้ใช้งานได้เฉพาะเครื่องที่ล็อกอินล่าสุดเพียงเครื่องเดียว`}
+                  </p>
+                  {!pinTakeoverNotice.isCleared && (pinTakeoverNotice.deviceLabel || pinTakeoverNotice.loggedInAt) && (
+                    <div className="bg-slate-950/60 border border-rose-500/30 rounded-lg px-2.5 py-1.5 text-[11px] text-rose-200 space-y-0.5 mt-1">
+                      {pinTakeoverNotice.deviceLabel && (
+                        <div>อุปกรณ์ล่าสุด: <span className="font-semibold text-white">{pinTakeoverNotice.deviceLabel}</span></div>
+                      )}
+                      {pinTakeoverNotice.loggedInAt && (
+                        <div>เวลาที่เข้าสู่ระบบ: <span className="font-semibold text-white">{formatTakeoverTime(pinTakeoverNotice.loggedInAt)}</span></div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {onDismissTakeoverNotice && (
+                <button
+                  type="button"
+                  onClick={onDismissTakeoverNotice}
+                  className="text-rose-300 hover:text-white p-1 rounded-lg hover:bg-rose-500/20 transition cursor-pointer flex-shrink-0"
+                  title="ปิดข้อความแจ้งเตือน"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* PIN Login Section (FEATURED) */}
         <div className="bg-gradient-to-b from-slate-800/90 to-slate-800/50 rounded-2xl p-4 sm:p-5 border border-amber-500/40 shadow-inner mb-5">
@@ -101,13 +171,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   inputMode="numeric"
                   maxLength={12}
                   required
+                  disabled={isPinLoggingIn}
                   placeholder="กรอกรหัสผ่าน PIN (เฉพาะผู้มีรหัส)"
                   value={pinInput}
                   onChange={(e) => {
                     setPinInput(e.target.value);
                     if (pinError) setPinError(null);
                   }}
-                  className="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-base tracking-widest font-mono focus:outline-hidden focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition placeholder:text-slate-600 placeholder:text-sm placeholder:tracking-normal"
+                  className="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-base tracking-widest font-mono focus:outline-hidden focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition placeholder:text-slate-600 placeholder:text-sm placeholder:tracking-normal disabled:opacity-60"
                 />
                 <button
                   type="button"
@@ -128,12 +199,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <button
               type="submit"
-              disabled={!pinInput.trim()}
+              disabled={!pinInput.trim() || isPinLoggingIn}
               className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-50 cursor-pointer active:scale-[0.99]"
             >
-              <KeyRound className="w-4 h-4" />
-              <span>ยืนยันรหัส PIN เพื่อเข้าสู่ระบบ</span>
-              <ArrowRight className="w-4 h-4 ml-0.5" />
+              {isPinLoggingIn ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-slate-900 border-t-transparent rounded-full animate-spin" />
+                  <span>กำลังยืนยันเซสชันเครื่องนี้...</span>
+                </>
+              ) : (
+                <>
+                  <KeyRound className="w-4 h-4" />
+                  <span>ยืนยันรหัส PIN เพื่อเข้าสู่ระบบ</span>
+                  <ArrowRight className="w-4 h-4 ml-0.5" />
+                </>
+              )}
             </button>
           </form>
 
@@ -145,6 +225,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="pl-5 text-[11px] space-y-0.5 text-slate-400">
               <div>• <span className="text-purple-300 font-medium">เจ้าหน้าที่คุมอุทธรณ์:</span> เข้าใช้งานเพื่อกดเสร็จสิ้นและตรวจดูสำนวนในระบบ</div>
               <div>• <span className="text-amber-300 font-medium">ผู้ดูแลระบบ (Admin):</span> เข้าใช้งานเพื่อแก้ไขข้อมูลและจัดการระบบทั้งหมด</div>
+              <div className="text-amber-300/90 pt-0.5">• <span className="font-semibold">จำกัด 1 เครื่องต่อ 1 รหัส PIN:</span> หากเข้าด้วยรหัส PIN เดียวกันจากเครื่องอื่น เครื่องล่าสุดจะได้สิทธิ์ใช้งานเพียงเครื่องเดียว (หากคนละรหัส PIN สามารถใช้พร้อมกันได้)</div>
             </div>
           </div>
         </div>

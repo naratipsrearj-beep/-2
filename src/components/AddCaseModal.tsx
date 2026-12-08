@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster } from '../types/appeal';
 import { calculateAppealDeadline, calculateSeveredDeadline, checkFilingAfterJudgmentAnomaly, checkJudgmentDelayedAfterFiling, formatThaiDate, getTodayString } from '../utils/dateUtils';
+import { hasSeveredKeywordInNotes } from '../utils/appointmentUtils';
 import { getNextAnnualSequencePreview } from '../utils/annualCaseControlUtils';
 import { appointmentTypeOptions } from './CourtAppointmentModal';
 import { DutyOfficerPickerModal } from './DutyOfficerPickerModal';
@@ -2875,6 +2876,14 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
               />
+              {hasSeveredKeywordInNotes(notes).matched && (
+                <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-2 text-[11px] text-sky-950">
+                  <Info className="w-3.5 h-3.5 text-sky-700 shrink-0 mt-0.5" />
+                  <span>
+                    ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในช่องหมายเหตุ — ระบบจะแจ้งเตือนให้เสนอเวรชี้ภายใน 5 วัน จนกว่าจะกดเสนอเวรชี้
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 

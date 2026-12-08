@@ -2165,10 +2165,16 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-                <span>
-                  รายการคดีที่ฟ้องวันที่ {formatThaiDate(selectedDate)} ทั้งหมด{' '}
-                  <strong className="text-slate-800 font-bold">{casesOnSelectedDate.length}</strong> คดี
+              <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-slate-600 px-1">
+                <span className="flex items-center gap-2 flex-wrap">
+                  <span>
+                    รายการสำนวนที่ฟ้องวันที่ {formatThaiDate(selectedDate)}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-900 font-bold tabular-nums">
+                    {casesOnSelectedDate.length !== statsForSelectedDate.total
+                      ? `แสดง ${casesOnSelectedDate.length} / ทั้งหมด ${statsForSelectedDate.total} สำนวน`
+                      : `รวมทั้งหมด ${statsForSelectedDate.total} สำนวน`}
+                  </span>
                 </span>
                 {dateSearch && (
                   <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded font-medium border border-amber-200">
@@ -2378,8 +2384,11 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                             </span>
                           )}
 
-                          <span className="w-6 h-6 rounded text-xs font-mono font-bold bg-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
-                            {idx + 1}
+                          <span
+                            className="px-2 h-6 rounded-md text-xs font-mono tabular-nums font-bold bg-slate-200/90 text-slate-800 border border-slate-300/70 inline-flex items-center justify-center shrink-0"
+                            title={`สำนวนที่ ${idx + 1} จาก ${casesOnSelectedDate.length} สำนวนที่แสดงในวันที่ ${formatThaiDate(selectedDate, { short: true })}`}
+                          >
+                            {idx + 1}/{casesOnSelectedDate.length}
                           </span>
 
                           <span className="font-extrabold text-slate-950 font-['Prompt'] text-base sm:text-lg tracking-tight">
@@ -3409,8 +3418,10 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                           <span className="font-bold text-slate-900 font-['Prompt'] text-sm">
                             วันที่ฟ้อง: {formatThaiDate(dateKey)}
                           </span>
-                          <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.2 rounded-full">
-                            {casesInGroup.length} คดี
+                          <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-md tabular-nums whitespace-nowrap">
+                            {casesInGroup.length !== allCasesInGroup.length
+                              ? `${casesInGroup.length} / ${allCasesInGroup.length} สำนวน`
+                              : `${allCasesInGroup.length} สำนวน`}
                           </span>
                           {incompleteInGroup > 0 ? (
                             <span className="text-[11px] font-bold text-amber-950 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs">
@@ -3483,7 +3494,7 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                   {/* Group Body */}
                   {isOpen && (
                     <div className="p-2.5 space-y-2.5">
-                      {casesInGroup.map((caseItem) => {
+                      {casesInGroup.map((caseItem, idx) => {
                         const rowStyle = getCaseCardStyle(caseItem);
                         const hasJudgmentRecorded = isJudgmentRecorded(caseItem);
                         return (
@@ -3498,6 +3509,12 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                   <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3.5]" />
                                 </span>
                               )}
+                              <span
+                                className="px-2 h-6 rounded-md text-xs font-mono tabular-nums font-bold bg-slate-200/90 text-slate-800 border border-slate-300/70 inline-flex items-center justify-center shrink-0"
+                                title={`สำนวนที่ ${idx + 1} จาก ${casesInGroup.length} สำนวนในวันที่ ${formatThaiDate(dateKey, { short: true })}`}
+                              >
+                                {idx + 1}/{casesInGroup.length}
+                              </span>
                               <span className="font-extrabold text-slate-950 font-['Prompt'] text-sm sm:text-base tracking-tight">ดำ {caseItem.blackCaseNo}</span>
                               {caseItem.redCaseNo && <span className="text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-xs sm:text-sm">แดง {caseItem.redCaseNo}</span>}
                               {/* ป้ายแสดงสถานะการกดเสร็จสิ้นสำนวน */}

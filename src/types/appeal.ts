@@ -64,6 +64,9 @@ export interface AppealCase {
   noAppealConfirmedAt?: string; // วันที่กดยืนยันไม่อุทธรณ์
   judgmentDateGapConfirmed?: boolean; // ยืนยันแล้วว่าวันพิพากษา (ที่ห่างจากวันฟ้องเกิน 5 วัน) ถูกต้องตามจริง
   judgmentDateGapConfirmedAt?: string; // วันที่กดยืนยันวันพิพากษาถูกต้อง
+  severedAlertDismissed?: boolean; // หยุดแจ้งเตือนแยกฟ้อง (เช่น ศาลไม่ได้สั่งแยกฟ้อง)
+  severedAlertDismissedAt?: string; // วันที่กดหยุดแจ้งเตือนแยกฟ้อง
+  severedAlertDismissedReason?: string; // เหตุผลการหยุดแจ้งเตือนแยกฟ้อง
   judgmentOutcome?: string;    // ผลคำพิพากษาโดยย่อ (เช่น ยกฟ้อง, ลงโทษตามฟ้อง, จำคุก 2 ปี)
   responsiblePerson: string;   // อัยการเจ้าของสำนวน
   notes?: string;              // หมายเหตุเพิ่มเติม
@@ -229,6 +232,7 @@ export type ActivityActionType =
   | 'permission_approved'     // อนุมัติคำขอสิทธิ์แก้ไข
   | 'permission_rejected'     // ปฏิเสธคำขอสิทธิ์แก้ไข
   | 'admin_pin_changed'       // เปลี่ยนแปลงรหัสผ่าน PIN ผู้ดูแลระบบ
+  | 'pin_login'               // เข้าสู่ระบบด้วยรหัส PIN (เครื่องล่าสุด)
   | 'case_created'            // เพิ่มสำนวนคดีใหม่
   | 'case_updated'            // แก้ไขข้อมูลสำนวนคดี
   | 'case_deleted'            // ลบสำนวนคดี

@@ -242,6 +242,19 @@ export function getSeveredFilingAlertInfo(
   caseItem: AppealCase,
   refDate: Date = new Date()
 ): SeveredFilingAlertInfo {
+  if (caseItem.severedAlertDismissed) {
+    return {
+      hasOrder: false,
+      isPending: false,
+      isCompleted: false,
+      daysRemaining: 999,
+      status: 'none',
+      alertBadgeText: '',
+      alertBadgeClass: '',
+      isAlertDue: false,
+    };
+  }
+
   // สำนวนนี้มีคำสั่งให้พนักงานอัยการแยกฟ้องและต้องติดตามการแยกฟ้องหรือไม่
   const hasOrder = Boolean(
     caseItem.hasPendingSeveredFiling ||

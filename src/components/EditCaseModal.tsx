@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster, CaseCompletionReason } from '../types/appeal';
 import { calculateAppealDeadline, calculateSeveredDeadline, checkFilingAfterJudgmentAnomaly, checkJudgmentDelayedAfterFiling, formatThaiDate, getTodayString } from '../utils/dateUtils';
-import { isJudgmentRecorded, isCaseUnspecifiedStage, getUnspecifiedStageAlertInfo } from '../utils/appointmentUtils';
+import { isJudgmentRecorded, isCaseUnspecifiedStage, getUnspecifiedStageAlertInfo, hasSeveredKeywordInNotes } from '../utils/appointmentUtils';
 import { appointmentTypeOptions } from './CourtAppointmentModal';
 import { DutyOfficerPickerModal } from './DutyOfficerPickerModal';
 import { getDutyOfficersForDate, getAllOfficersGroupedByMonth } from '../services/dutyService';
@@ -2870,6 +2870,38 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
               />
+              {hasSeveredKeywordInNotes(notes).matched && (
+                <div
+                  className={`mt-1.5 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
+                    caseItem?.isSubmittedToDuty || caseItem?.severedAlertDismissed
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : 'border-sky-300 bg-sky-50 text-sky-950'
+                  }`}
+                >
+                  <Info
+                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                      caseItem?.isSubmittedToDuty || caseItem?.severedAlertDismissed
+                        ? 'text-emerald-700'
+                        : 'text-sky-700'
+                    }`}
+                  />
+                  <span>
+                    {caseItem?.severedAlertDismissed ? (
+                      <>
+                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — กดหยุดเตือนแล้ว ({caseItem.severedAlertDismissedReason || 'ศาลไม่ได้สั่งแยกฟ้อง'})
+                      </>
+                    ) : caseItem?.isSubmittedToDuty ? (
+                      <>
+                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — สำนวนนี้เสนอเวรชี้แล้ว จึงไม่มีการแจ้งเตือนค้างเสนอเวรชี้ 5 วัน
+                      </>
+                    ) : (
+                      <>
+                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — ระบบจะแจ้งเตือนให้เสนอเวรชี้ภายใน 5 วัน จนกว่าจะกดเสนอเวรชี้
+                      </>
+                    )}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* สถานะเสร็จสิ้นสำนวน & วันที่เสร็จสิ้น */}

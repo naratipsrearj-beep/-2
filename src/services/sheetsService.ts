@@ -1,5 +1,11 @@
 import { AppealCase, DailyJudgmentFollowUp, CaseCompletionReason, FollowUpStatus } from '../types/appeal';
-import { DAILY_EXPORT_HEADERS, getDailyExportRows, getProcedureStyleInfo } from '../utils/dailyExportUtils';
+import {
+  DAILY_EXPORT_HEADERS,
+  DAILY_INDEX_HEADER,
+  getDailyExportRows,
+  getDailyExportTitleText,
+  getProcedureStyleInfo,
+} from '../utils/dailyExportUtils';
 import { formatThaiDate } from '../utils/dateUtils';
 
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -495,9 +501,35 @@ export async function exportDailyFilingCasesToGoogleSheet(
     spreadsheetId?: string;
     conciseProcedure?: boolean;
     customTitle?: string;
+    includeIndexInS1S4?: boolean;
+    includeIndexColumn?: boolean;
+    includeSummaryRow?: boolean;
   }
 ): Promise<{ id: string; url: string; title: string; sheetName: string; isNewSpreadsheet: boolean }> {
-  const rows = getDailyExportRows(cases, options?.conciseProcedure || false, filingDate);
+  const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? true;
+  const includeIndex = options?.includeIndexColumn ?? false;
+  const includeSummary = options?.includeSummaryRow ?? false;
+  const baseRows = getDailyExportRows(
+    cases,
+    options?.conciseProcedure || false,
+    filingDate,
+    includeIndexInS1S4
+  );
+  const rows = includeIndex
+    ? baseRows.map((row, idx) => [String(idx + 1), ...row])
+    : baseRows;
+  const headers = includeIndex
+    ? [DAILY_INDEX_HEADER, ...DAILY_EXPORT_HEADERS]
+    : [...DAILY_EXPORT_HEADERS];
+  const totalCols = headers.length;
+  const procedureColIdx = includeIndex ? 6 : 5;
+  const summaryRow = includeSummary && cases.length > 0
+    ? [
+        includeIndex
+          ? ['รวม', `จำนวนสำนวนที่ฟ้อง: ${cases.length} สำนวน`, '', '', '', '', '', '']
+          : [`รวมทั้งหมด: ${cases.length} สำนวน`, '', '', '', '', '', ''],
+      ]
+    : [];
   const sheetTabName = `ฟ้อง_${filingDate}`;
 
   // 1. กรณีต้องการเพิ่มเป็นแท็บใหม่ใน Google Sheet ที่มีอยู่เดิม
@@ -532,9 +564,9 @@ export async function exportDailyFilingCasesToGoogleSheet(
       // หากมีชีทชื่อนี้อยู่แล้ว ให้เขียนต่อหรือทับ
     }
 
-    // เขียน Header + ข้อมูล 7 คอลัมน์ (พร้อมหัวเรื่องวันที่ฟ้อง)
-    const titleRow = [`วันที่ฟ้อง: ${formatThaiDate(filingDate)}`];
-    const allValues = [titleRow, [...DAILY_EXPORT_HEADERS], ...rows];
+    // เขียน Header + ข้อมูล (พร้อมหัวเรื่องวันที่ฟ้องและจำนวนสำนวน)
+    const titleRow = [getDailyExportTitleText(filingDate, cases.length)];
+    const allValues = [titleRow, headers, ...rows, ...summaryRow];
     const writeRes = await fetch(
       `${SHEETS_BASE}/${spreadsheetId}/values/${encodeURIComponent(`'${sheetTabName}'!A1`)}?valueInputOption=USER_ENTERED`,
       {
@@ -602,9 +634,9 @@ export async function exportDailyFilingCasesToGoogleSheet(
   const spreadsheetId = createdData.spreadsheetId;
   const spreadsheetUrl = createdData.spreadsheetUrl;
 
-  // บันทึกหัวเรื่องวันที่ฟ้อง + Header 7 คอลัมน์ และแถวข้อมูล
-  const titleRow = [`วันที่ฟ้อง: ${formatThaiDate(filingDate)}`];
-  const allValues = [titleRow, [...DAILY_EXPORT_HEADERS], ...rows];
+  // บันทึกหัวเรื่องวันที่ฟ้อง (พร้อมจำนวนสำนวน) + Header และแถวข้อมูล
+  const titleRow = [getDailyExportTitleText(filingDate, cases.length)];
+  const allValues = [titleRow, headers, ...rows, ...summaryRow];
   const writeRes = await fetch(
     `${SHEETS_BASE}/${spreadsheetId}/values/${encodeURIComponent(`'${sheetTabName}'!A1`)}?valueInputOption=USER_ENTERED`,
     {
@@ -624,7 +656,71 @@ export async function exportDailyFilingCasesToGoogleSheet(
     throw new Error(`สร้างไฟล์แล้ว แต่ไม่สามารถเขียนข้อมูลได้: ${errText}`);
   }
 
-  // ตกแต่งหัวตาราง (แถวที่ 1: วันที่ฟ้อง, แถวที่ 2: 7 คอลัมน์สีเขียวมรกต, จัดความกว้างคอลัมน์)
+  const colOffset = includeIndex ? 1 : 0;
+  const columnWidthRequests = [
+    ...(includeIndex
+      ? [
+          {
+            updateDimensionProperties: {
+              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 },
+              properties: { pixelSize: 65 }, // ลำดับ
+              fields: 'pixelSize',
+            },
+          },
+        ]
+      : []),
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 0 + colOffset, endIndex: 1 + colOffset },
+        properties: { pixelSize: 180 }, // 1. ส.1 และ ส.4
+        fields: 'pixelSize',
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 1 + colOffset, endIndex: 2 + colOffset },
+        properties: { pixelSize: 130 }, // 2. เลขคดีดำ
+        fields: 'pixelSize',
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 2 + colOffset, endIndex: 3 + colOffset },
+        properties: { pixelSize: 130 }, // 3. เลขคดีแดง
+        fields: 'pixelSize',
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 3 + colOffset, endIndex: 4 + colOffset },
+        properties: { pixelSize: 220 }, // 4. ชื่ออัยการเจ้าของสำนวน
+        fields: 'pixelSize',
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 4 + colOffset, endIndex: 5 + colOffset },
+        properties: { pixelSize: 200 }, // 5. ชื่อผู้ต้องหา
+        fields: 'pixelSize',
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 5 + colOffset, endIndex: 6 + colOffset },
+        properties: { pixelSize: 240 }, // 6. การดำเนินการ
+        fields: 'pixelSize',
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 6 + colOffset, endIndex: 7 + colOffset },
+        properties: { pixelSize: 230 }, // 7. วันที่เสร็จสิ้นสำนวน
+        fields: 'pixelSize',
+      },
+    },
+  ];
+
+  // ตกแต่งหัวตาราง (แถวที่ 1: วันที่ฟ้อง + จำนวน, แถวที่ 2: หัวคอลัมน์สีเขียวมรกต, จัดความกว้างคอลัมน์)
   try {
     await fetch(`${SHEETS_BASE}/${spreadsheetId}:batchUpdate`, {
       method: 'POST',
@@ -634,7 +730,7 @@ export async function exportDailyFilingCasesToGoogleSheet(
       },
       body: JSON.stringify({
         requests: [
-          // 1. ผสานเซลล์แถวที่ 1 สำหรับหัวเรื่อง "วันที่ฟ้องในแต่ละวัน" (A1:G1)
+          // 1. ผสานเซลล์แถวที่ 1 สำหรับหัวเรื่อง "วันที่ฟ้องในแต่ละวัน"
           {
             mergeCells: {
               range: {
@@ -642,7 +738,7 @@ export async function exportDailyFilingCasesToGoogleSheet(
                 startRowIndex: 0,
                 endRowIndex: 1,
                 startColumnIndex: 0,
-                endColumnIndex: 7,
+                endColumnIndex: totalCols,
               },
               mergeType: 'MERGE_ALL',
             },
@@ -655,7 +751,7 @@ export async function exportDailyFilingCasesToGoogleSheet(
                 startRowIndex: 0,
                 endRowIndex: 1,
                 startColumnIndex: 0,
-                endColumnIndex: 7,
+                endColumnIndex: totalCols,
               },
               cell: {
                 userEnteredFormat: {
@@ -668,7 +764,7 @@ export async function exportDailyFilingCasesToGoogleSheet(
               fields: 'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment)',
             },
           },
-          // 2. จัดสีและตัวหนาแถวที่ 2 (Header 7 คอลัมน์)
+          // 2. จัดสีและตัวหนาแถวที่ 2 (Header คอลัมน์)
           {
             repeatCell: {
               range: {
@@ -676,7 +772,7 @@ export async function exportDailyFilingCasesToGoogleSheet(
                 startRowIndex: 1,
                 endRowIndex: 2,
                 startColumnIndex: 0,
-                endColumnIndex: 7,
+                endColumnIndex: totalCols,
               },
               cell: {
                 userEnteredFormat: {
@@ -689,57 +785,33 @@ export async function exportDailyFilingCasesToGoogleSheet(
               fields: 'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment)',
             },
           },
-          // 3. ปรับความกว้าง 7 คอลัมน์
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 },
-              properties: { pixelSize: 180 }, // 1. ส.1 และ ส.4
-              fields: 'pixelSize',
-            },
-          },
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 1, endIndex: 2 },
-              properties: { pixelSize: 130 }, // 2. เลขคดีดำ
-              fields: 'pixelSize',
-            },
-          },
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 2, endIndex: 3 },
-              properties: { pixelSize: 130 }, // 3. เลขคดีแดง
-              fields: 'pixelSize',
-            },
-          },
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 3, endIndex: 4 },
-              properties: { pixelSize: 220 }, // 4. ชื่ออัยการเจ้าของสำนวน
-              fields: 'pixelSize',
-            },
-          },
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 4, endIndex: 5 },
-              properties: { pixelSize: 200 }, // 5. ชื่อผู้ต้องหา
-              fields: 'pixelSize',
-            },
-          },
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 5, endIndex: 6 },
-              properties: { pixelSize: 240 }, // 6. การดำเนินการ
-              fields: 'pixelSize',
-            },
-          },
-          {
-            updateDimensionProperties: {
-              range: { sheetId: 0, dimension: 'COLUMNS', startIndex: 6, endIndex: 7 },
-              properties: { pixelSize: 230 }, // 7. วันที่เสร็จสิ้นสำนวน
-              fields: 'pixelSize',
-            },
-          },
-          // 4. จัดสีพื้นหลังช่อง "การดำเนินการ" (Column 6: startColumnIndex: 5, endColumnIndex: 6)
+          // 3. ปรับความกว้างคอลัมน์
+          ...columnWidthRequests,
+          // จัดกึ่งกลางคอลัมน์ลำดับ (#) ถ้ามี
+          ...(includeIndex
+            ? [
+                {
+                  repeatCell: {
+                    range: {
+                      sheetId: 0,
+                      startRowIndex: 2,
+                      endRowIndex: 2 + rows.length,
+                      startColumnIndex: 0,
+                      endColumnIndex: 1,
+                    },
+                    cell: {
+                      userEnteredFormat: {
+                        textFormat: { bold: true },
+                        horizontalAlignment: 'CENTER',
+                        verticalAlignment: 'MIDDLE',
+                      },
+                    },
+                    fields: 'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment)',
+                  },
+                },
+              ]
+            : []),
+          // 4. จัดสีพื้นหลังช่อง "การดำเนินการ"
           // สำนวนรับสารภาพ: สีเหลือง, สำนวนปฏิเสธ: สีส้ม, สำนวนมีเบิกฟ้อง: สีเขียว
           ...cases.map((c, rIdx) => {
             const procStyle = getProcedureStyleInfo(c);
@@ -749,8 +821,8 @@ export async function exportDailyFilingCasesToGoogleSheet(
                   sheetId: 0,
                   startRowIndex: rIdx + 2,
                   endRowIndex: rIdx + 3,
-                  startColumnIndex: 5,
-                  endColumnIndex: 6,
+                  startColumnIndex: procedureColIdx,
+                  endColumnIndex: procedureColIdx + 1,
                 },
                 cell: {
                   userEnteredFormat: {

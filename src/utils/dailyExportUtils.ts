@@ -22,6 +22,8 @@ export const DAILY_EXPORT_HEADERS = [
   'วันที่เสร็จสิ้นสำนวน',
 ] as const;
 
+export const DAILY_INDEX_HEADER = 'ลำดับ';
+
 /**
  * ช่องที่ 1: ข้อมูล ส.1 และ ส.4
  */
@@ -267,9 +269,16 @@ export function formatCompletedDate(c: AppealCase, concise: boolean = false): st
 /**
  * แปลงรายการคดีเป็น Array 7 ช่องตรงตามที่ผู้ใช้กำหนด
  */
-export function getDailyExportRow(c: AppealCase, conciseProcedure: boolean = false, fallbackFilingDate?: string): string[] {
+export function getDailyExportRow(
+  c: AppealCase,
+  conciseProcedure: boolean = false,
+  fallbackFilingDate?: string,
+  rowNumber?: number
+): string[] {
+  const s1s4Text = formatS1S4(c);
+  const col1 = typeof rowNumber === 'number' ? `${rowNumber}. ${s1s4Text}` : s1s4Text;
   return [
-    formatS1S4(c),
+    col1,
     formatBlackCaseNo(c),
     formatRedCaseNo(c),
     formatProsecutorName(c),
@@ -279,37 +288,65 @@ export function getDailyExportRow(c: AppealCase, conciseProcedure: boolean = fal
   ];
 }
 
-export function getDailyExportRows(cases: AppealCase[], conciseProcedure: boolean = false, fallbackFilingDate?: string): string[][] {
-  return cases.map((c) => getDailyExportRow(c, conciseProcedure, fallbackFilingDate));
+export function getDailyExportRows(
+  cases: AppealCase[],
+  conciseProcedure: boolean = false,
+  fallbackFilingDate?: string,
+  includeIndexInS1S4: boolean = false
+): string[][] {
+  return cases.map((c, idx) =>
+    getDailyExportRow(c, conciseProcedure, fallbackFilingDate, includeIndexInS1S4 ? idx + 1 : undefined)
+  );
+}
+
+export function getDailyExportTitleText(filingDate: string, totalCount: number): string {
+  return `วันที่ฟ้อง: ${formatThaiDate(filingDate)} (รวม ${totalCount} สำนวน)`;
+}
+
+export interface DailyExportOptions {
+  conciseProcedure?: boolean;
+  includeTitleRow?: boolean;
+  includeHeaderRow?: boolean;
+  includeIndexInS1S4?: boolean;
+  includeIndexColumn?: boolean;
+  includeSummaryRow?: boolean;
+  asTableFrame?: boolean;
 }
 
 /**
  * จัดรูปแบบ TSV (Tab-Separated Values) สำหรับกดคัดลอกแล้วไปวางลง Google Sheets / Excel
- * สามารถเลือกให้เป็นเฉพาะแถวข้อมูล (สำหรับวางลงในฟอร์ม Excel ที่มีอยู่แล้ว) หรือรวมหัวตารางได้
+ * สามารถใส่เลขลำดับรวมไว้ในช่อง ส.1/ส.4 (คง 7 คอลัมน์), แยกคอลัมน์ลำดับ, แถวหัวเรื่อง หรือแถวสรุปยอดรวมได้
  */
 export function formatDailyCasesTsv(
   filingDate: string,
   cases: AppealCase[],
-  options?: {
-    conciseProcedure?: boolean;
-    includeTitleRow?: boolean;
-    includeHeaderRow?: boolean;
-  }
+  options?: DailyExportOptions
 ): string {
   const concise = options?.conciseProcedure ?? false;
   const includeTitle = options?.includeTitleRow ?? false;
   const includeHeader = options?.includeHeaderRow ?? false;
+  const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? false;
+  const includeIndex = options?.includeIndexColumn ?? false;
+  const includeSummary = options?.includeSummaryRow ?? false;
 
   const lines: string[] = [];
   if (includeTitle && filingDate) {
-    lines.push(`วันที่ฟ้อง: ${formatThaiDate(filingDate)}`);
+    lines.push(getDailyExportTitleText(filingDate, cases.length));
   }
   if (includeHeader) {
-    lines.push(DAILY_EXPORT_HEADERS.join('\t'));
+    const headers = includeIndex ? [DAILY_INDEX_HEADER, ...DAILY_EXPORT_HEADERS] : [...DAILY_EXPORT_HEADERS];
+    lines.push(headers.join('\t'));
   }
-  cases.forEach((c) => {
-    lines.push(getDailyExportRow(c, concise, filingDate).join('\t'));
+  cases.forEach((c, idx) => {
+    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined);
+    lines.push((includeIndex ? [String(idx + 1), ...row] : row).join('\t'));
   });
+  if (includeSummary && cases.length > 0) {
+    const summaryCells = includeIndex
+      ? ['รวม', `จำนวนสำนวนที่ฟ้อง: ${cases.length} สำนวน`, '', '', '', '', '', '']
+      : [`รวมทั้งหมด: ${cases.length} สำนวน`, '', '', '', '', '', ''];
+    lines.push(summaryCells.join('\t'));
+  }
 
   return lines.join('\n');
 }
@@ -320,15 +357,14 @@ export function formatDailyCasesTsv(
 export function formatDailyCasesCsv(
   filingDate: string,
   cases: AppealCase[],
-  options?: {
-    conciseProcedure?: boolean;
-    includeTitleRow?: boolean;
-    includeHeaderRow?: boolean;
-  }
+  options?: DailyExportOptions
 ): string {
   const concise = options?.conciseProcedure ?? false;
   const includeTitle = options?.includeTitleRow ?? false;
   const includeHeader = options?.includeHeaderRow ?? true;
+  const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? false;
+  const includeIndex = options?.includeIndexColumn ?? false;
+  const includeSummary = options?.includeSummaryRow ?? false;
 
   const escapeCell = (val: string) => {
     if (val.includes(',') || val.includes('"') || val.includes('\n')) {
@@ -339,14 +375,22 @@ export function formatDailyCasesCsv(
 
   const lines: string[] = [];
   if (includeTitle && filingDate) {
-    lines.push(escapeCell(`วันที่ฟ้อง: ${formatThaiDate(filingDate)}`));
+    lines.push(escapeCell(getDailyExportTitleText(filingDate, cases.length)));
   }
   if (includeHeader) {
-    lines.push(DAILY_EXPORT_HEADERS.map(escapeCell).join(','));
+    const headers = includeIndex ? [DAILY_INDEX_HEADER, ...DAILY_EXPORT_HEADERS] : [...DAILY_EXPORT_HEADERS];
+    lines.push(headers.map(escapeCell).join(','));
   }
-  cases.forEach((c) => {
-    lines.push(getDailyExportRow(c, concise, filingDate).map(escapeCell).join(','));
+  cases.forEach((c, idx) => {
+    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined);
+    lines.push((includeIndex ? [String(idx + 1), ...row] : row).map(escapeCell).join(','));
   });
+  if (includeSummary && cases.length > 0) {
+    const summaryCells = includeIndex
+      ? ['รวม', `จำนวนสำนวนที่ฟ้อง: ${cases.length} สำนวน`, '', '', '', '', '', '']
+      : [`รวมทั้งหมด: ${cases.length} สำนวน`, '', '', '', '', '', ''];
+    lines.push(summaryCells.map(escapeCell).join(','));
+  }
 
   return lines.join('\r\n');
 }
@@ -357,11 +401,7 @@ export function formatDailyCasesCsv(
 export function downloadDailyCasesCsv(
   filingDate: string,
   cases: AppealCase[],
-  options?: {
-    conciseProcedure?: boolean;
-    includeTitleRow?: boolean;
-    includeHeaderRow?: boolean;
-  }
+  options?: DailyExportOptions
 ): void {
   const csvContent = formatDailyCasesCsv(filingDate, cases, options);
   // เพิ่ม UTF-8 BOM (\uFEFF)
@@ -369,7 +409,7 @@ export function downloadDailyCasesCsv(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `คดีที่ฟ้องประจำวันที่_${filingDate}.csv`;
+  a.download = `คดีที่ฟ้องประจำวันที่_${filingDate}_รวม_${cases.length}_คดี.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -380,22 +420,22 @@ export function downloadDailyCasesCsv(
  * จัดรูปแบบ HTML สำหรับคัดลอกลง Google Sheets หรือ Excel
  * - เมื่อนำไปวางในแบบฟอร์ม Excel ที่มีอยู่แล้ว: asTableFrame = false, includeHeaderRow = false, includeTitleRow = false
  *   จะไม่ติดหัวตาราง ไม่ติดกรอบตาราง (border) ทำให้ข้อมูลลงช่องในฟอร์มเดิมพอดี และช่อง "การดำเนินการ" ยังคงมีสีพื้นหลังตามคำขอ
+ * - เมื่อเลือก includeIndexInS1S4 = true จะใส่เลขลำดับ (1., 2., 3...) รวมไว้ในช่อง ส.1 และ ส.4 โดยคงจำนวน 7 คอลัมน์เดิม
  * - ช่องการดำเนินการ: สีเหลืองสำหรับรับสารภาพ, สีส้มสำหรับปฏิเสธ, สีเขียวสำหรับเบิกฟ้อง
  */
 export function formatDailyCasesHtml(
   filingDate: string,
   cases: AppealCase[],
-  options?: {
-    conciseProcedure?: boolean;
-    includeTitleRow?: boolean;
-    includeHeaderRow?: boolean;
-    asTableFrame?: boolean;
-  }
+  options?: DailyExportOptions
 ): string {
   const concise = options?.conciseProcedure ?? false;
   const includeTitle = options?.includeTitleRow ?? false;
   const includeHeader = options?.includeHeaderRow ?? false;
+  const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? false;
+  const includeIndex = options?.includeIndexColumn ?? false;
+  const includeSummary = options?.includeSummaryRow ?? false;
   const asTable = options?.asTableFrame ?? false;
+  const totalCols = includeIndex ? 8 : 7;
 
   let html = `<meta charset="utf-8">\n`;
   if (asTable) {
@@ -407,26 +447,30 @@ export function formatDailyCasesHtml(
 
   if (includeTitle && filingDate) {
     html += `  <tr style="background-color: #064E3B; color: #FFFFFF; font-weight: bold; font-size: 13pt; text-align: center;">\n`;
-    html += `    <td colspan="7" style="padding: 8px; background-color: #064E3B; color: #FFFFFF; font-weight: bold; text-align: center;">วันที่ฟ้อง: ${formatThaiDate(filingDate)}</td>\n`;
+    html += `    <td colspan="${totalCols}" style="padding: 8px; background-color: #064E3B; color: #FFFFFF; font-weight: bold; text-align: center;">${getDailyExportTitleText(filingDate, cases.length)}</td>\n`;
     html += `  </tr>\n`;
   }
 
   // Header row (เมื่อเลือกให้มีหัวตารางเท่านั้น)
   if (includeHeader) {
+    const headers = includeIndex ? [DAILY_INDEX_HEADER, ...DAILY_EXPORT_HEADERS] : [...DAILY_EXPORT_HEADERS];
     html += `  <tr style="background-color: #047857; color: #FFFFFF; font-weight: bold; text-align: center;">\n`;
-    DAILY_EXPORT_HEADERS.forEach((h) => {
+    headers.forEach((h) => {
       html += `    <th style="padding: 6px 10px; background-color: #047857; color: #FFFFFF; ${asTable ? 'border: 1px solid #065F46;' : ''} text-align: center;">${h}</th>\n`;
     });
     html += `  </tr>\n`;
   }
 
   // Data rows
-  cases.forEach((c) => {
-    const row = getDailyExportRow(c, concise, filingDate);
+  cases.forEach((c, idx) => {
+    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined);
     const procStyle = getProcedureStyleInfo(c, row[5]);
 
     html += `  <tr>\n`;
-    // 1. ส.1 และ ส.4
+    if (includeIndex) {
+      html += `    <td style="padding: 4px 8px; ${asTable ? 'border: 1px solid #D1D5DB;' : ''} text-align: center; font-weight: bold; color: #334155;">${idx + 1}</td>\n`;
+    }
+    // 1. ส.1 และ ส.4 (พร้อมเลขลำดับถ้ารวมไว้ในช่องนี้)
     html += `    <td style="padding: 4px 8px; ${asTable ? 'border: 1px solid #D1D5DB;' : ''} text-align: center; color: #1E3A8A;">${row[0]}</td>\n`;
     // 2. เลขคดีดำ
     html += `    <td style="padding: 4px 8px; ${asTable ? 'border: 1px solid #D1D5DB;' : ''} font-weight: bold; text-align: center;">${row[1]}</td>\n`;
@@ -443,7 +487,20 @@ export function formatDailyCasesHtml(
     html += `  </tr>\n`;
   });
 
+  if (includeSummary && cases.length > 0) {
+    html += `  <tr style="background-color: #ECFDF5; color: #064E3B; font-weight: bold;">\n`;
+    if (includeIndex) {
+      html += `    <td style="padding: 6px 8px; ${asTable ? 'border: 1px solid #A7F3D0;' : ''} text-align: center;">รวม</td>\n`;
+      html += `    <td colspan="7" style="padding: 6px 8px; ${asTable ? 'border: 1px solid #A7F3D0;' : ''} text-align: left;">จำนวนสำนวนที่ฟ้องประจำวัน: ${cases.length} สำนวน</td>\n`;
+    } else {
+      html += `    <td colspan="7" style="padding: 6px 8px; ${asTable ? 'border: 1px solid #A7F3D0;' : ''} text-align: left;">รวมทั้งหมด: ${cases.length} สำนวน</td>\n`;
+    }
+    html += `  </tr>\n`;
+  }
+
   html += `</table>`;
   return html;
 }
+
+
 

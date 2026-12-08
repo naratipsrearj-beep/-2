@@ -1,5 +1,6 @@
+import { addDays, differenceInCalendarDays, format, isValid } from 'date-fns';
 import { AppealCase, CourtAppointmentType } from '../types/appeal';
-import { formatThaiDate } from './dateUtils';
+import { formatThaiDate, parseDateStringRobust } from './dateUtils';
 
 /**
  * ตรวจสอบว่าเป็นสำนวนที่ศาลมีคำสั่งจำหน่ายคดีออกจากสารบบชั่วคราว เนื่องจากจำเลยหลบหนีหรือไม่
@@ -838,3 +839,148 @@ export function getMissingJudgmentAlertInfo(
   };
 }
 
+export interface SeveredNoteKeywordMatch {
+  matched: boolean;
+  keyword: 'สำนวนแยกฟ้อง' | 'แยกฟ้อง' | '';
+}
+
+/**
+ * ตรวจสอบว่าในช่องหมายเหตุ (notes) มีการกรอกคำว่า "สำนวนแยกฟ้อง" หรือ "แยกฟ้อง" หรือไม่
+ */
+export function hasSeveredKeywordInNotes(notes?: string | null): SeveredNoteKeywordMatch {
+  if (!notes || typeof notes !== 'string') {
+    return { matched: false, keyword: '' };
+  }
+  const normalized = notes.replace(/\s+/g, ' ').trim();
+  if (!normalized) {
+    return { matched: false, keyword: '' };
+  }
+  if (/สำนวน\s*แยกฟ้อง/.test(normalized)) {
+    return { matched: true, keyword: 'สำนวนแยกฟ้อง' };
+  }
+  if (normalized.includes('แยกฟ้อง')) {
+    return { matched: true, keyword: 'แยกฟ้อง' };
+  }
+  return { matched: false, keyword: '' };
+}
+
+export interface SeveredNotePendingDutyAlertInfo {
+  hasSeveredNoteKeyword: boolean;
+  matchedKeyword: 'สำนวนแยกฟ้อง' | 'แยกฟ้อง' | '';
+  isPendingDuty: boolean;
+  isAlertDue: boolean;
+  baseDate: string;
+  deadlineDate: string;
+  daysElapsed: number;
+  daysRemaining: number;
+  daysOverdue: number;
+  status: 'overdue' | 'due_today' | 'urgent' | 'within_5_days' | 'upcoming' | 'submitted' | 'none';
+  statusLabel: string;
+}
+
+/**
+ * ตรวจสอบและคำนวณการแจ้งเตือนกรณีในช่องหมายเหตุกรอกคำว่า "สำนวนแยกฟ้อง" หรือ "แยกฟ้อง"
+ * ให้แจ้งเตือนภายใน 5 วัน หากยังไม่ได้กดเสนอเวรชี้ (!isSubmittedToDuty)
+ * (หยุดเตือนทันทีเมื่อกดเสนอเวรชี้ หรือกดเสร็จสิ้นสำนวน หรือจำหน่ายชั่วคราว)
+ */
+export function getSeveredNotePendingDutyAlertInfo(
+  c?: Partial<AppealCase> | null,
+  refDate: Date = new Date()
+): SeveredNotePendingDutyAlertInfo {
+  const emptyResult: SeveredNotePendingDutyAlertInfo = {
+    hasSeveredNoteKeyword: false,
+    matchedKeyword: '',
+    isPendingDuty: false,
+    isAlertDue: false,
+    baseDate: '',
+    deadlineDate: '',
+    daysElapsed: 0,
+    daysRemaining: 999,
+    daysOverdue: 0,
+    status: 'none',
+    statusLabel: '',
+  };
+
+  if (!c) return emptyResult;
+
+  const match = hasSeveredKeywordInNotes(c.notes);
+  if (!match.matched) return emptyResult;
+
+  if (c.isSubmittedToDuty) {
+    return {
+      ...emptyResult,
+      hasSeveredNoteKeyword: true,
+      matchedKeyword: match.keyword,
+      status: 'submitted',
+      statusLabel: 'เสนอเวรชี้แล้ว',
+    };
+  }
+
+  if (c.isCompleted || c.isTemporarilyDischarged || c.severedAlertDismissed) {
+    return {
+      ...emptyResult,
+      hasSeveredNoteKeyword: true,
+      matchedKeyword: match.keyword,
+    };
+  }
+
+  const baseDate = c.filingDate?.trim() || (c.createdAt ? c.createdAt.slice(0, 10) : '');
+  const parsedBase = baseDate ? parseDateStringRobust(baseDate) : null;
+
+  if (!parsedBase || !isValid(parsedBase)) {
+    return {
+      hasSeveredNoteKeyword: true,
+      matchedKeyword: match.keyword,
+      isPendingDuty: true,
+      isAlertDue: true,
+      baseDate,
+      deadlineDate: '',
+      daysElapsed: 0,
+      daysRemaining: 5,
+      daysOverdue: 0,
+      status: 'within_5_days',
+      statusLabel: 'รอเสนอเวรชี้ภายใน 5 วัน',
+    };
+  }
+
+  const baseZero = new Date(parsedBase.getFullYear(), parsedBase.getMonth(), parsedBase.getDate());
+  const todayZero = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+  const deadlineZero = addDays(baseZero, 5);
+  const deadlineDate = format(deadlineZero, 'yyyy-MM-dd');
+
+  const daysElapsed = Math.max(0, differenceInCalendarDays(todayZero, baseZero));
+  const daysRemaining = differenceInCalendarDays(deadlineZero, todayZero);
+  const daysOverdue = Math.max(0, -daysRemaining);
+  const isAlertDue = daysRemaining <= 5;
+
+  let status: SeveredNotePendingDutyAlertInfo['status'] = 'upcoming';
+  let statusLabel = `อีก ${daysRemaining} วันครบกำหนด 5 วัน`;
+
+  if (daysRemaining < 0) {
+    status = 'overdue';
+    statusLabel = `เกินกำหนด 5 วันแล้ว (${daysOverdue} วัน)`;
+  } else if (daysRemaining === 0) {
+    status = 'due_today';
+    statusLabel = 'ครบกำหนด 5 วันวันนี้';
+  } else if (daysRemaining <= 2) {
+    status = 'urgent';
+    statusLabel = `เหลืออีก ${daysRemaining} วัน (ครบ 5 วัน)`;
+  } else if (daysRemaining <= 5) {
+    status = 'within_5_days';
+    statusLabel = `เหลืออีก ${daysRemaining} วัน (ภายใน 5 วัน)`;
+  }
+
+  return {
+    hasSeveredNoteKeyword: true,
+    matchedKeyword: match.keyword,
+    isPendingDuty: true,
+    isAlertDue,
+    baseDate,
+    deadlineDate,
+    daysElapsed,
+    daysRemaining,
+    daysOverdue,
+    status,
+    statusLabel,
+  };
+}

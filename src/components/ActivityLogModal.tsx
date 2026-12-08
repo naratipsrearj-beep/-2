@@ -268,6 +268,13 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
           dot: 'bg-purple-400',
           title: 'เปลี่ยนรหัส PIN',
         };
+      case 'pin_login':
+        return {
+          icon: <KeyRound className="w-4 h-4 text-amber-400" />,
+          bg: 'bg-amber-500/15 border-amber-500/30 text-amber-300',
+          dot: 'bg-amber-400',
+          title: 'ล็อกอินผ่าน PIN',
+        };
       case 'duty_submitted':
         return {
           icon: <Send className="w-4 h-4 text-violet-400" />,
