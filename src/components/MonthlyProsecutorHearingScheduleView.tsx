@@ -54,6 +54,7 @@ interface MonthlyProsecutorHearingScheduleViewProps {
   onOpenSubmitToDuty?: (caseItem: AppealCase) => void;
   onMarkComplete?: (caseItem: AppealCase) => void;
   onAddNewCaseForDate?: (dateStr: string) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   onToast?: (message: string) => void;
 }
 
@@ -68,6 +69,7 @@ export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHea
   onOpenSubmitToDuty,
   onMarkComplete,
   onAddNewCaseForDate,
+  onOpenWordTemplateExport,
   onToast,
 }) => {
   const todayStr = useMemo(() => getTodayString(), []);
@@ -1244,7 +1246,21 @@ export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHea
                                     </div>
 
                                     {/* Action buttons */}
-                                    <div className="flex items-center gap-1.5 self-start md:self-center shrink-0">
+                                    <div className="flex flex-wrap items-center gap-1.5 self-start md:self-center shrink-0">
+                                      {onOpenWordTemplateExport && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            onOpenWordTemplateExport(a.caseItem);
+                                          }}
+                                          className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 transition flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                                          title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                                        >
+                                          <FileText className="w-3.5 h-3.5 text-blue-700" />
+                                          <span>แม่แบบ Word</span>
+                                        </button>
+                                      )}
                                       {onOpenSubmitToDuty && (
                                         <button
                                           type="button"
@@ -1408,7 +1424,18 @@ export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHea
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 self-start md:self-center shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 self-start md:self-center shrink-0">
+                          {onOpenWordTemplateExport && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenWordTemplateExport(a.caseItem)}
+                              className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 transition flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                              title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-blue-700" />
+                              <span>แม่แบบ Word</span>
+                            </button>
+                          )}
                           {onOpenSubmitToDuty && (
                             <button
                               type="button"
@@ -1514,6 +1541,17 @@ export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHea
                       <td className="p-3 text-slate-500 max-w-xs truncate">{a.notes || '-'}</td>
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1">
+                          {onOpenWordTemplateExport && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenWordTemplateExport(a.caseItem)}
+                              className="px-2 py-1 text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                              title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง"
+                            >
+                              <FileText className="w-3 h-3 text-blue-700" />
+                              <span>แม่แบบ Word</span>
+                            </button>
+                          )}
                           {onOpenSubmitToDuty && (
                             <button
                               type="button"

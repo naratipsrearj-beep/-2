@@ -1,6 +1,6 @@
 import React from 'react';
 import { User } from 'firebase/auth';
-import { FileSpreadsheet, Scale, ExternalLink, RefreshCw, LogIn, LogOut, CheckCircle2, ShieldAlert, UserCheck, Shield, Users, Lock, Sparkles, KeyRound, Download, Eye, History, RotateCcw, Type, Undo2, Redo2, Bell, BellRing, BellOff } from 'lucide-react';
+import { FileSpreadsheet, FileText, Scale, ExternalLink, RefreshCw, LogIn, LogOut, CheckCircle2, ShieldAlert, UserCheck, Shield, Users, Lock, Sparkles, KeyRound, Download, Eye, History, RotateCcw, Type, Undo2, Redo2, Bell, BellRing, BellOff } from 'lucide-react';
 import { SheetConfig } from '../types/appeal';
 import { AppAuthUser } from '../services/auth';
 
@@ -37,6 +37,8 @@ interface HeaderProps {
   connectionStatus?: 'connected' | 'error' | 'connecting';
   firebaseProjectId?: string;
   onOpenRulesGuide?: () => void;
+  onOpenWordTemplates?: () => void;
+  wordTemplatesCount?: number;
   onOpenBrowserNotifications?: () => void;
   browserNotificationActive?: boolean;
   browserNotificationEligibleCount?: number;
@@ -75,6 +77,8 @@ export const Header: React.FC<HeaderProps> = ({
   connectionStatus = 'connected',
   firebaseProjectId = 'naratipsrearj',
   onOpenRulesGuide,
+  onOpenWordTemplates,
+  wordTemplatesCount = 0,
   onOpenBrowserNotifications,
   browserNotificationActive = false,
   browserNotificationEligibleCount = 0,
@@ -308,6 +312,25 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>เชื่อมต่อ Google Sheets</span>
+              </button>
+            )}
+
+            {/* Word (.docx) Templates Button */}
+            {onOpenWordTemplates && (
+              <button
+                type="button"
+                onClick={onOpenWordTemplates}
+                className="flex items-center gap-1.5 bg-blue-600/25 hover:bg-blue-600/40 text-blue-200 border border-blue-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                title="อัปโหลดไฟล์แบบฟอร์ม Microsoft Word (.docx) ต้นฉบับสำนักงาน และสั่งสร้างเอกสารจากข้อมูลสำนวน"
+              >
+                <FileText className="w-3.5 h-3.5 text-blue-300" />
+                <span className="hidden sm:inline">แม่แบบ Word (.docx)</span>
+                <span className="sm:hidden">Word</span>
+                {wordTemplatesCount > 0 && (
+                  <span className="bg-blue-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums">
+                    {wordTemplatesCount}
+                  </span>
+                )}
               </button>
             )}
 

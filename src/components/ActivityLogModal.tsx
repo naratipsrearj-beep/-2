@@ -325,6 +325,20 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
           dot: 'bg-indigo-400',
           title: 'ตารางเวรชี้',
         };
+      case 'word_template_uploaded':
+        return {
+          icon: <FileEdit className="w-4 h-4 text-blue-400" />,
+          bg: 'bg-blue-500/15 border-blue-500/30 text-blue-300',
+          dot: 'bg-blue-400',
+          title: 'อัปโหลดแม่แบบ Word',
+        };
+      case 'word_template_deleted':
+        return {
+          icon: <Trash2 className="w-4 h-4 text-rose-400" />,
+          bg: 'bg-rose-500/15 border-rose-500/30 text-rose-300',
+          dot: 'bg-rose-400',
+          title: 'ลบแม่แบบ Word',
+        };
       default:
         return {
           icon: <History className="w-4 h-4 text-slate-400" />,

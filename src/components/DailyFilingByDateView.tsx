@@ -328,6 +328,7 @@ interface DailyFilingByDateViewProps {
   onBatchAssignOfficerToDate?: (filingDate: string, officerName: string) => void;
   onOpenFileLabel?: (caseItem: AppealCase) => void;
   onOpenCourtPetition?: (caseItem: AppealCase) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   onDeleteCase?: (caseId: string) => void;
   onQuickChangeRequisitionStatus?: (caseItem: AppealCase, newStatus: 'confessed' | 'denied') => void;
   onQuickChangePleaStatus?: (caseItem: AppealCase, newPlea: 'confessed' | 'denied' | 'pending' | 'requisition' | 'unspecified') => void;
@@ -363,6 +364,7 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
   onBatchAssignOfficerToDate,
   onOpenFileLabel,
   onOpenCourtPetition,
+  onOpenWordTemplateExport,
   onDeleteCase,
   onQuickChangeRequisitionStatus,
   onQuickChangePleaStatus,
@@ -2959,8 +2961,21 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                             variant="compact"
                             onOpenFileLabel={onOpenFileLabel}
                             onOpenCourtPetition={onOpenCourtPetition}
+                            onOpenWordTemplateExport={onOpenWordTemplateExport}
                             onToast={onToast}
                           />
+
+                          {onOpenWordTemplateExport && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenWordTemplateExport(caseItem)}
+                              className="px-2.5 py-1 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-2xs active:scale-95"
+                              title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-blue-700" />
+                              <span>แม่แบบ Word</span>
+                            </button>
+                          )}
 
                           {canEdit ? (
                             <>
@@ -3599,15 +3614,28 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             {/* Copy Case Details & Judgment */}
                             <CopyCaseDropdown
                               caseItem={caseItem}
                               variant="compact"
                               onOpenFileLabel={onOpenFileLabel}
                               onOpenCourtPetition={onOpenCourtPetition}
+                              onOpenWordTemplateExport={onOpenWordTemplateExport}
                               onToast={onToast}
                             />
+
+                            {onOpenWordTemplateExport && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenWordTemplateExport(caseItem)}
+                                className="px-2.5 py-1 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-2xs active:scale-95"
+                                title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-blue-700" />
+                                <span>แม่แบบ Word</span>
+                              </button>
+                            )}
 
                             {/* สิทธิ์เจ้าหน้าที่คุมอุทธรณ์: ดูสำนวนและกดเสร็จสิ้นได้ */}
                             {!canEdit && (

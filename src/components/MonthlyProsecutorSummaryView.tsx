@@ -66,6 +66,7 @@ interface MonthlyProsecutorSummaryViewProps {
   onMarkComplete?: (caseItem: AppealCase) => void;
   onAddNewCaseForDate?: (dateStr: string) => void;
   onOpenMonthlyPdfExport?: (options?: { yearMonth?: string; prosecutorName?: string }) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   onToast?: (message: string) => void;
 }
 
@@ -84,6 +85,7 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
   onMarkComplete,
   onAddNewCaseForDate,
   onOpenMonthlyPdfExport,
+  onOpenWordTemplateExport,
   onToast,
 }) => {
   const [subTab, setSubTab] = useState<'filing_summary' | 'hearing_schedule'>(initialSubTab);
@@ -453,6 +455,7 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
           onOpenSubmitToDuty={onOpenSubmitToDuty}
           onMarkComplete={onMarkComplete}
           onAddNewCaseForDate={onAddNewCaseForDate}
+          onOpenWordTemplateExport={onOpenWordTemplateExport}
           onToast={onToast}
         />
       ) : (
@@ -1212,6 +1215,20 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
                                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
                                             <div className="flex items-center justify-center gap-1.5">
                                               <span className="text-slate-600 text-[11px]">{c.court}</span>
+                                              {onOpenWordTemplateExport && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onOpenWordTemplateExport(c);
+                                                  }}
+                                                  className="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                                                  title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง"
+                                                >
+                                                  <FileText className="w-3 h-3 text-blue-700" />
+                                                  <span>แม่แบบ Word</span>
+                                                </button>
+                                              )}
                                               <button
                                                 type="button"
                                                 onClick={() => onSelectCase && onSelectCase(c)}

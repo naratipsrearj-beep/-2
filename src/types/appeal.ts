@@ -243,6 +243,8 @@ export type ActivityActionType =
   | 'judgment_recorded'       // บันทึกคำพิพากษา
   | 'judgment_verified'       // ตรวจทานคำพิพากษา
   | 'roster_uploaded'         // อัปโหลดตารางเวรชี้
+  | 'word_template_uploaded'  // อัปโหลดแม่แบบ Word (.docx)
+  | 'word_template_deleted'   // ลบแม่แบบ Word (.docx)
   | 'other';
 
 export interface ActivityLog {
@@ -309,5 +311,21 @@ export interface DeletedCaseBackup {
   deletedBy: string;
   deletedRole: string;
   caseData: AppealCase;       // ข้อมูลสำนวนเต็มที่สามารถกู้คืนกลับมาได้
+}
+
+// ==================== ระบบแม่แบบเอกสาร Microsoft Word (.docx Template) ====================
+export interface WordTemplate {
+  id: string;
+  name: string;                        // ชื่อแบบฟอร์ม เช่น "บันทึกข้อความเสนอเวรชี้", "ใบปะหน้าสำนวน"
+  category: string;                    // หมวดหมู่ เช่น "คำร้อง/ศาล", "บันทึกข้อความ", "ปะหน้า/สารบบ", "ทั่วไป"
+  description?: string;                // คำอธิบายแบบฟอร์ม
+  fileName: string;                    // ชื่อไฟล์ .docx ต้นฉบับ
+  fileSize: number;                    // ขนาดไฟล์ต้นฉบับเป็น bytes
+  contentBase64: string;               // ไฟล์ .docx เข้ารหัส Base64
+  detectedPlaceholders: string[];      // รายการตัวแปร {xxx} ที่ตรวจพบในไฟล์ Word
+  defaultOutputNamePattern?: string;   // รูปแบบชื่อไฟล์เมื่อดาวน์โหลด
+  uploadedBy?: string;
+  uploadedAt: string;
+  updatedAt: string;
 }
 

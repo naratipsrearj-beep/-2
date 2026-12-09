@@ -11,6 +11,7 @@ import {
   Download,
   Edit3,
   FileSpreadsheet,
+  FileText,
   Filter,
   Printer,
   Scale,
@@ -38,6 +39,7 @@ interface Appeal10DayPendingDutyLedgerViewProps {
   onEditCase?: (caseItem: AppealCase) => void;
   onExtendDeadline?: (caseItem: AppealCase) => void;
   onMarkComplete?: (caseItem: AppealCase) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   onToast?: (message: string) => void;
 }
 
@@ -56,6 +58,7 @@ export const Appeal10DayPendingDutyLedgerView: React.FC<Appeal10DayPendingDutyLe
   onEditCase,
   onExtendDeadline,
   onMarkComplete,
+  onOpenWordTemplateExport,
   onToast,
 }) => {
   const [rangeFilter, setRangeFilter] = useState<PendingDuty10DayRangeFilter>('all_le_10');
@@ -579,6 +582,17 @@ export const Appeal10DayPendingDutyLedgerView: React.FC<Appeal10DayPendingDutyLe
                           </span>
 
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {onOpenWordTemplateExport && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenWordTemplateExport(c)}
+                                className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition whitespace-nowrap shrink-0"
+                                title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-blue-700" />
+                                <span>แม่แบบ Word</span>
+                              </button>
+                            )}
                             {canEdit && onOpenSubmitToDuty && (
                               <button
                                 type="button"

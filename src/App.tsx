@@ -27,7 +27,7 @@ import {
   X
 } from 'lucide-react';
 
-import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup } from './types/appeal';
+import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup, WordTemplate } from './types/appeal';
 import { initAuth, googleSignIn, logout, getAccessToken, AppAuthUser, loginWithAdminPin, getSavedPinAdminSession, clearPinAdminSession, getPinSessionStorageKey } from './services/auth';
 import {
   fetchAppealCases,
@@ -49,6 +49,8 @@ import {
   saveDutyRosters,
   getSavedActivityLogs,
   saveActivityLogs,
+  getSavedWordTemplates,
+  saveWordTemplates,
 } from './services/storageService';
 import { getTodayDuty } from './services/dutyService';
 import {
@@ -92,6 +94,9 @@ import {
   subscribeToPinSession,
   releasePinSession,
   PinSessionRole,
+  subscribeToWordTemplates,
+  saveWordTemplateToFirestore,
+  deleteWordTemplateFromFirestore,
 } from './services/firestoreService';
 
 import { Header } from './components/Header';
@@ -135,6 +140,7 @@ import { ActivityLogModal } from './components/ActivityLogModal';
 import { CaseRevisionHistoryModal } from './components/CaseRevisionHistoryModal';
 import { MonthlyPdfExportModal } from './components/MonthlyPdfExportModal';
 import { CaseDetailModal } from './components/CaseDetailModal';
+import { WordTemplateModal } from './components/WordTemplateModal';
 import {
   getSavedRevisions,
   saveRevisions,
@@ -271,6 +277,14 @@ export default function App() {
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => getSavedActivityLogs());
   const [isActivityLogOpen, setIsActivityLogOpen] = useState(false);
   const [activityLogCaseFilter, setActivityLogCaseFilter] = useState<string | undefined>();
+
+  // Word (.docx) Templates
+  const [wordTemplates, setWordTemplates] = useState<WordTemplate[]>(() => getSavedWordTemplates());
+  const [wordTemplateModalState, setWordTemplateModalState] = useState<{
+    isOpen: boolean;
+    caseItem?: AppealCase | null;
+    initialTab?: 'export' | 'manage' | 'guide';
+  }>({ isOpen: false });
 
   // Data Rollback & Revisions (ระบบย้อนกลับข้อมูลที่กรอกไปแล้วและกู้คืนสำนวน)
   const [revisions, setRevisions] = useState<CaseRevision[]>(() => getSavedRevisions());
@@ -973,6 +987,15 @@ export default function App() {
       (err) => console.warn('Real-time activity logs sync error:', err)
     );
 
+    // 7. Real-time subscribe to Word (.docx) templates
+    const unsubWordTemplates = subscribeToWordTemplates(
+      (remoteTemplates) => {
+        setWordTemplates(remoteTemplates);
+        saveWordTemplates(remoteTemplates);
+      },
+      (err) => console.warn('Real-time word templates sync error:', err)
+    );
+
     return () => {
       unsubCases();
       unsubRosters();
@@ -980,6 +1003,7 @@ export default function App() {
       unsubSettings();
       if (unsubRequests) unsubRequests();
       unsubLogs();
+      unsubWordTemplates();
     };
   }, [user]);
 
@@ -1005,6 +1029,10 @@ export default function App() {
       saveDutyRosters(dutyRosters);
     }
   }, [dutyRosters]);
+
+  useEffect(() => {
+    saveWordTemplates(wordTemplates);
+  }, [wordTemplates]);
 
   useEffect(() => {
     saveSheetConfig(sheetConfig);
@@ -3227,6 +3255,51 @@ export default function App() {
     showToast(`กรองดูสำนวนของ: ${officerName}`);
   };
 
+  const handleOpenWordTemplateModal = (
+    caseItem?: AppealCase | null,
+    initialTab: 'export' | 'manage' | 'guide' = 'export'
+  ) => {
+    setWordTemplateModalState({
+      isOpen: true,
+      caseItem: caseItem || null,
+      initialTab,
+    });
+  };
+
+  const handleSaveWordTemplate = async (template: WordTemplate, isNew: boolean) => {
+    await saveWordTemplateToFirestore(template);
+    setWordTemplates((prev) => {
+      const next = [template, ...prev.filter((t) => t.id !== template.id)];
+      saveWordTemplates(next);
+      return next;
+    });
+    logAction(
+      'word_template_uploaded',
+      isNew ? 'อัปโหลดแม่แบบ Word (.docx)' : 'แก้ไขแม่แบบ Word (.docx)',
+      template.name,
+      `${isNew ? 'อัปโหลด' : 'อัปเดต'}แม่แบบ "${template.name}" (${template.fileName}, พบ ${template.detectedPlaceholders.length} ตัวแปร)`,
+      { templateId: template.id, fileName: template.fileName },
+      template.id
+    );
+  };
+
+  const handleDeleteWordTemplate = async (template: WordTemplate) => {
+    await deleteWordTemplateFromFirestore(template.id);
+    setWordTemplates((prev) => {
+      const next = prev.filter((t) => t.id !== template.id);
+      saveWordTemplates(next);
+      return next;
+    });
+    logAction(
+      'word_template_deleted',
+      'ลบแม่แบบ Word (.docx)',
+      template.name,
+      `ลบแม่แบบ Word "${template.name}" (${template.fileName}) ออกจากระบบ`,
+      { templateId: template.id, fileName: template.fileName },
+      template.id
+    );
+  };
+
   hasBlockingModalOpenRef.current = Boolean(
     authInitializing ||
       !user ||
@@ -3252,6 +3325,7 @@ export default function App() {
       isSheetModalOpen ||
       isRulesGuideOpen ||
       monthlyPdfExportState.isOpen ||
+      wordTemplateModalState.isOpen ||
       confirmDialog.isOpen
   );
 
@@ -3408,6 +3482,8 @@ export default function App() {
         connectionStatus={connectionStatus}
         firebaseProjectId={FIREBASE_PROJECT_ID}
         onOpenRulesGuide={() => setIsRulesGuideOpen(true)}
+        onOpenWordTemplates={() => handleOpenWordTemplateModal(null, wordTemplates.length > 0 ? 'export' : 'manage')}
+        wordTemplatesCount={wordTemplates.length}
       />
 
       {/* Main Container */}
@@ -3806,6 +3882,7 @@ export default function App() {
             onDeleteCase={handleDeleteCase}
             onAddNewCase={() => setIsAddCaseOpen(true)}
             onOpenCourtPetition={(caseItem) => setSelectedCaseForCourtPetition({ caseItem })}
+            onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
             onQuickChangeRequisitionStatus={handleQuickChangeRequisitionStatus}
             onQuickChangePleaStatus={handleQuickChangePleaStatus}
             onOpenSubmitToDuty={handleToggleSubmitToDuty}
@@ -3856,6 +3933,7 @@ export default function App() {
             onBatchAssignOfficerToDate={handleBatchAssignOfficerToDate}
             onDeleteCase={handleDeleteCase}
             onOpenCourtPetition={(caseItem) => setSelectedCaseForCourtPetition({ caseItem })}
+            onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
             onQuickChangeRequisitionStatus={handleQuickChangeRequisitionStatus}
             onQuickChangePleaStatus={handleQuickChangePleaStatus}
             onOpenMonthlyProsecutorSummary={(yearMonth) => {
@@ -3919,6 +3997,7 @@ export default function App() {
                 prosecutorName: opts?.prosecutorName,
               })
             }
+            onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
             onToast={showToast}
           />
         )}
@@ -3942,6 +4021,7 @@ export default function App() {
               setAddCaseInitialFilingDate(dateStr);
               setIsAddCaseOpen(true);
             }}
+            onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
             onToast={showToast}
           />
         )}
@@ -3959,6 +4039,7 @@ export default function App() {
             }}
             onExtendDeadline={(caseItem) => setSelectedCaseForExtend(caseItem)}
             onMarkComplete={(caseItem) => setSelectedCaseForComplete(caseItem)}
+            onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
             onToast={showToast}
           />
         )}
@@ -4100,6 +4181,7 @@ export default function App() {
         }}
         onOpenRecheck={handleOpenCaseRecheck}
         onOpenRevisions={handleOpenRevisions}
+        onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
       />
 
       {/* Edit Case Modal (สำหรับแก้ไขเพื่อเพิ่มเติมข้อมูลหรือแก้ไขข้อมูลที่กรอกไปแล้ว) */}
@@ -4116,6 +4198,11 @@ export default function App() {
           setIsEditCaseOpen(false);
           setSelectedCaseForEdit(null);
           setSelectedCaseForCourtPetition({ caseItem, newDeadline, extensionCount });
+        }}
+        onOpenWordTemplateExport={(caseItem: AppealCase) => {
+          setIsEditCaseOpen(false);
+          setSelectedCaseForEdit(null);
+          handleOpenWordTemplateModal(caseItem, 'export');
         }}
         suggestedDutyOfficer={todayDutyOfficer}
         dutyRosters={dutyRosters}
@@ -4263,6 +4350,24 @@ export default function App() {
           showToast('ยกเลิกการเชื่อมต่อ Google Sheets เรียบร้อย');
         }}
         onLoginPrompt={handleLogin}
+      />
+
+      <WordTemplateModal
+        isOpen={wordTemplateModalState.isOpen}
+        onClose={() => setWordTemplateModalState({ isOpen: false })}
+        templates={wordTemplates}
+        cases={cases}
+        initialCaseItem={wordTemplateModalState.caseItem || null}
+        initialTab={wordTemplateModalState.initialTab || 'export'}
+        canManageTemplates={canEdit}
+        uploaderName={
+          isPinAdmin
+            ? 'ผู้ดูแลระบบ (Admin PIN)'
+            : user?.displayName || user?.email || 'ผู้ใช้งาน'
+        }
+        onSaveTemplate={handleSaveWordTemplate}
+        onDeleteTemplate={handleDeleteWordTemplate}
+        onToast={showToast}
       />
 
       <ConfirmationDialog

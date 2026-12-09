@@ -161,6 +161,26 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["role", "sessionId", "deviceLabel", "loggedInAt", "updatedAt"]
+    },
+    "word_template": {
+      "title": "WordTemplate",
+      "description": "แม่แบบไฟล์เอกสาร Microsoft Word (.docx) ของสำนักงานสำหรับเติมข้อมูลสำนวนคดีอัตโนมัติ",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 350 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileSize": { "type": "number" },
+        "contentBase64": { "type": "string", "maxLength": 900000 },
+        "detectedPlaceholders": { "type": "array" },
+        "defaultOutputNamePattern": { "type": "string", "maxLength": 200 },
+        "uploadedBy": { "type": "string", "maxLength": 140 },
+        "uploadedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "category", "fileName", "fileSize", "contentBase64", "detectedPlaceholders", "uploadedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -191,6 +211,10 @@
     "/pin_sessions/{sessionRole}": {
       "schema": "pin_session",
       "description": "เก็บ sessionId ล่าสุดของแต่ละสิทธิ์ PIN (admin / appeal_officer) เพื่อให้ใช้งานได้ครั้งละ 1 เครื่อง"
+    },
+    "/word_templates/{templateId}": {
+      "schema": "word_template",
+      "description": "แม่แบบไฟล์ Microsoft Word (.docx) ที่อัปโหลดไว้สำหรับออกเอกสารในแต่ละแบบฟอร์ม"
     }
   }
 }

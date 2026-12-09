@@ -46,6 +46,7 @@ interface CaseDetailModalProps {
   onRecordJudgment?: (caseItem: AppealCase) => void;
   onOpenRecheck?: (caseItem: AppealCase) => void;
   onOpenRevisions?: (caseId: string, blackCaseNo: string) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
 }
 
 const COMPLETION_REASON_LABELS: Record<string, string> = {
@@ -69,6 +70,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   onRecordJudgment,
   onOpenRecheck,
   onOpenRevisions,
+  onOpenWordTemplateExport,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -619,6 +621,20 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenWordTemplateExport && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenWordTemplateExport(caseItem);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>แม่แบบ Word (.docx)</span>
+              </button>
+            )}
+
             {canEdit && onRecordJudgment && !caseItem.judgmentDate && !caseItem.isCompleted && (
               <button
                 type="button"

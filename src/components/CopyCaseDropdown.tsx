@@ -15,6 +15,7 @@ interface CopyCaseDropdownProps {
   onToast?: (message: string) => void;
   onOpenFileLabel?: (caseItem: AppealCase) => void;
   onOpenCourtPetition?: (caseItem: AppealCase) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   variant?: 'compact' | 'button' | 'badge';
   className?: string;
 }
@@ -24,6 +25,7 @@ export const CopyCaseDropdown: React.FC<CopyCaseDropdownProps> = ({
   onToast,
   onOpenFileLabel,
   onOpenCourtPetition,
+  onOpenWordTemplateExport,
   variant = 'compact',
   className = '',
 }) => {
@@ -272,6 +274,31 @@ export const CopyCaseDropdown: React.FC<CopyCaseDropdownProps> = ({
               </button>
             )}
 
+            {/* Option 5.6: Custom Office Word (.docx) Template Export */}
+            {onOpenWordTemplateExport && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onOpenWordTemplateExport(caseItem);
+                }}
+                className="w-full text-left px-3 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-950 flex items-start gap-2.5 transition group cursor-pointer border-t border-slate-100"
+              >
+                <div className="w-6 h-6 rounded-md bg-blue-100 text-blue-800 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-blue-600 group-hover:text-white transition">
+                  <FileText className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-slate-900 flex items-center gap-1">
+                    <span>ออกเอกสาร Word (.docx)</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    เติมข้อมูลสำนวนลงไฟล์แม่แบบสำนักงาน (.docx) พร้อมสั่งพิมพ์
+                  </div>
+                </div>
+              </button>
+            )}
+
             {/* Option 6: Print Folder Label & QR Code */}
             {onOpenFileLabel && (
               <button
@@ -475,6 +502,31 @@ export const CopyCaseDropdown: React.FC<CopyCaseDropdownProps> = ({
                 </div>
                 <div className="text-[10px] text-slate-500 mt-0.5">
                   ใส่ข้อมูลใน ( ) พร้อมไฮไลท์สีเหลือง ดาวน์โหลดไฟล์ Word (.doc) / พิมพ์ลงกระดาษตราครุฑ / Google Docs
+                </div>
+              </div>
+            </button>
+          )}
+
+          {/* Option 5.6: Custom Office Word (.docx) Template Export */}
+          {onOpenWordTemplateExport && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsOpen(false);
+                onOpenWordTemplateExport(caseItem);
+              }}
+              className="w-full text-left px-3 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-950 flex items-start gap-2.5 transition group cursor-pointer border-t border-slate-100"
+            >
+              <div className="w-6 h-6 rounded-md bg-blue-100 text-blue-800 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-blue-600 group-hover:text-white transition">
+                <FileText className="w-3.5 h-3.5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold text-slate-900 flex items-center gap-1">
+                  <span>ออกเอกสาร Word (.docx)</span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  เติมข้อมูลสำนวนลงไฟล์แม่แบบสำนักงาน (.docx) พร้อมสั่งพิมพ์
                 </div>
               </div>
             </button>

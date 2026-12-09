@@ -60,6 +60,35 @@ service cloud.firestore {
       allow delete: if isValidPinRole(sessionRole);
     }
 
+    // Word (.docx) office templates collection
+    function isValidWordTemplate(data, templateId) {
+      return templateId is string && templateId.size() >= 3 && templateId.size() <= 128
+        && data.keys().hasAll(['id', 'name', 'category', 'fileName', 'fileSize', 'contentBase64', 'detectedPlaceholders', 'uploadedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'description', 'fileName', 'fileSize',
+          'contentBase64', 'detectedPlaceholders', 'defaultOutputNamePattern',
+          'uploadedBy', 'uploadedAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == templateId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 350))
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.fileSize is int && data.fileSize > 0 && data.fileSize <= 614400
+        && data.contentBase64 is string && data.contentBase64.size() >= 10 && data.contentBase64.size() <= 900000
+        && data.detectedPlaceholders is list && data.detectedPlaceholders.size() <= 100
+        && (!('defaultOutputNamePattern' in data) || (data.defaultOutputNamePattern is string && data.defaultOutputNamePattern.size() <= 200))
+        && (!('uploadedBy' in data) || (data.uploadedBy is string && data.uploadedBy.size() <= 140))
+        && data.uploadedAt is string && data.uploadedAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /word_templates/{templateId} {
+      allow read: if true;
+      allow create, update: if isValidWordTemplate(request.resource.data, templateId);
+      allow delete: if true;
+    }
+
     // Default deny all other paths
     match /{document=**} {
       allow read, write: if false;

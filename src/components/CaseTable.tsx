@@ -187,6 +187,7 @@ interface CaseTableProps {
   onAddNewCase: () => void;
   onOpenFileLabel?: (caseItem: AppealCase) => void;
   onOpenCourtPetition?: (caseItem: AppealCase, deadline?: string, count?: number) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   onOpenSubmitToDuty?: (caseItem: AppealCase) => void;
   onToggleTemporaryDischarge?: (caseItem: AppealCase, isDischarged: boolean, recapturedDate?: string) => void;
   onOpenActivityLog?: (blackCaseNo?: string) => void;
@@ -218,6 +219,7 @@ export const CaseTable: React.FC<CaseTableProps> = ({
   onAddNewCase,
   onOpenFileLabel,
   onOpenCourtPetition,
+  onOpenWordTemplateExport,
   onOpenSubmitToDuty,
   onToggleTemporaryDischarge,
   onOpenActivityLog,
@@ -1760,7 +1762,20 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                                 onToast={onToast}
                                 onOpenFileLabel={onOpenFileLabel}
                                 onOpenCourtPetition={onOpenCourtPetition}
+                                onOpenWordTemplateExport={onOpenWordTemplateExport}
                               />
+
+                              {onOpenWordTemplateExport && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenWordTemplateExport(caseItem)}
+                                  className="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10.5px] rounded-md transition flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                                  title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                                >
+                                  <FileText className="w-3 h-3 text-blue-700" />
+                                  <span>แม่แบบ Word</span>
+                                </button>
+                              )}
 
                               {onEditCase && (
                                 <button
@@ -1832,14 +1847,27 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                                 {isCompleted ? 'เสร็จสิ้นแล้ว' : 'กำลังคุม'}
                               </span>
                             </div>
-                            <div className="flex items-center justify-center gap-1">
+                            <div className="flex items-center justify-center gap-1 flex-wrap">
                               {/* Copy Case Details & Judgment Dropdown for viewers */}
                               <CopyCaseDropdown
                                 caseItem={caseItem}
                                 onToast={onToast}
                                 onOpenFileLabel={onOpenFileLabel}
                                 onOpenCourtPetition={onOpenCourtPetition}
+                                onOpenWordTemplateExport={onOpenWordTemplateExport}
                               />
+
+                              {onOpenWordTemplateExport && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenWordTemplateExport(caseItem)}
+                                  className="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[10.5px] rounded-md transition flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                                  title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                                >
+                                  <FileText className="w-3 h-3 text-blue-700" />
+                                  <span>แม่แบบ Word</span>
+                                </button>
+                              )}
 
                               {/* สิทธิ์เจ้าหน้าที่คุมอุทธรณ์: สามารถดูสำนวนได้ */}
                               {onEditCase && (

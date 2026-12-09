@@ -45,6 +45,7 @@ interface EditCaseModalProps {
   onSave: (updatedCase: AppealCase) => void;
   readOnly?: boolean;
   onOpenCourtPetition?: (caseItem: AppealCase, newDeadline?: string, extensionCount?: number) => void;
+  onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
   suggestedDutyOfficer?: string;
   dutyRosters?: MonthlyDutyRoster[];
   existingCases?: AppealCase[];
@@ -58,6 +59,7 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
   onSave,
   readOnly = false,
   onOpenCourtPetition,
+  onOpenWordTemplateExport,
   suggestedDutyOfficer,
   dutyRosters = [],
   existingCases = [],
@@ -3113,30 +3115,58 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                   <strong>สิทธิ์เจ้าหน้าที่คุมอุทธรณ์:</strong> ดูรายละเอียดสำนวนคดีได้ครบถ้วน แต่ไม่สามารถแก้ไขข้อมูลหรือลบคดีได้ (สามารถกดเสร็จสิ้นสำนวนได้จากตารางหรือปุ่มเสร็จสิ้น)
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-xs transition cursor-pointer self-end sm:self-center"
-              >
-                ปิดหน้าต่าง
-              </button>
+              <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                {caseItem && onOpenWordTemplateExport && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWordTemplateExport(caseItem)}
+                    className="px-3.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-700" />
+                    <span>แม่แบบ Word</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  ปิดหน้าต่าง
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>บันทึกการแก้ไขข้อมูล</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+              <div>
+                {caseItem && onOpenWordTemplateExport && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWordTemplateExport(caseItem)}
+                    className="px-3.5 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-700" />
+                    <span>แม่แบบ Word</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3 ml-auto">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>บันทึกการแก้ไขข้อมูล</span>
+                </button>
+              </div>
             </div>
           )}
         </form>

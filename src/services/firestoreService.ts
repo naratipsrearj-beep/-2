@@ -11,10 +11,12 @@ import {
   writeBatch,
   getDocFromServer,
   deleteField,
-  runTransaction
+  runTransaction,
+  query,
+  limit
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog, WordTemplate } from '../types/appeal';
 import { isSampleCaseId } from './storageService';
 import { auth } from './auth';
 
@@ -1047,3 +1049,83 @@ export async function releasePinSession(
     console.warn('releasePinSession error:', msg);
   }
 }
+
+// ==================== Office Word (.docx) Templates Collection ====================
+
+/**
+ * Subscribe in real time to uploaded Microsoft Word (.docx) templates (bounded to 50 templates)
+ */
+export function subscribeToWordTemplates(
+  onData: (templates: WordTemplate[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'word_templates';
+  const templatesQuery = query(collection(db, path), limit(50));
+  return onSnapshot(
+    templatesQuery,
+    (snapshot) => {
+      const list: WordTemplate[] = [];
+      snapshot.forEach((d) => {
+        list.push({
+          id: d.id,
+          ...d.data(),
+        } as WordTemplate);
+      });
+      list.sort((a, b) => (b.updatedAt || b.uploadedAt || '').localeCompare(a.updatedAt || a.uploadedAt || ''));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrappedErr: any) {
+        if (onError) onError(wrappedErr);
+      }
+    }
+  );
+}
+
+/**
+ * Save or update an uploaded Word (.docx) template in Firestore
+ */
+export async function saveWordTemplateToFirestore(template: WordTemplate): Promise<void> {
+  const path = `word_templates/${template.id}`;
+  const cleanPayload: Record<string, any> = {
+    id: template.id.slice(0, 128),
+    name: template.name.trim().slice(0, 140),
+    category: template.category.trim().slice(0, 80),
+    fileName: template.fileName.trim().slice(0, 200),
+    fileSize: Math.round(template.fileSize),
+    contentBase64: template.contentBase64,
+    detectedPlaceholders: (template.detectedPlaceholders || []).slice(0, 100),
+    uploadedAt: template.uploadedAt.slice(0, 64),
+    updatedAt: template.updatedAt.slice(0, 64),
+  };
+  if (template.description && template.description.trim()) {
+    cleanPayload.description = template.description.trim().slice(0, 350);
+  }
+  if (template.defaultOutputNamePattern && template.defaultOutputNamePattern.trim()) {
+    cleanPayload.defaultOutputNamePattern = template.defaultOutputNamePattern.trim().slice(0, 200);
+  }
+  if (template.uploadedBy && template.uploadedBy.trim()) {
+    cleanPayload.uploadedBy = template.uploadedBy.trim().slice(0, 140);
+  }
+
+  try {
+    await setDoc(doc(db, 'word_templates', template.id), cleanPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Delete a Word (.docx) template from Firestore
+ */
+export async function deleteWordTemplateFromFirestore(templateId: string): Promise<void> {
+  const path = `word_templates/${templateId}`;
+  try {
+    await deleteDoc(doc(db, 'word_templates', templateId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
