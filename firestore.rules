@@ -89,6 +89,29 @@ service cloud.firestore {
       allow delete: if true;
     }
 
+    // System Prosecutor Directory collection
+    function isValidProsecutor(data, prosecutorId) {
+      return prosecutorId is string && prosecutorId.size() >= 3 && prosecutorId.size() <= 128
+        && prosecutorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.keys().hasAll(['id', 'fullName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'shortName', 'position', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == prosecutorId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160
+        && (!('shortName' in data) || (data.shortName is string && data.shortName.size() <= 40))
+        && (!('position' in data) || (data.position is string && data.position.size() <= 140))
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 140))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /prosecutors/{prosecutorId} {
+      allow read: if true;
+      allow create, update: if isValidProsecutor(request.resource.data, prosecutorId);
+      allow delete: if true;
+    }
+
     // Default deny all other paths
     match /{document=**} {
       allow read, write: if false;

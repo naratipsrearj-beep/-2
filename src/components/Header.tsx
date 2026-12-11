@@ -39,6 +39,8 @@ interface HeaderProps {
   onOpenRulesGuide?: () => void;
   onOpenWordTemplates?: () => void;
   wordTemplatesCount?: number;
+  onOpenProsecutors?: () => void;
+  prosecutorsCount?: number;
   onOpenBrowserNotifications?: () => void;
   browserNotificationActive?: boolean;
   browserNotificationEligibleCount?: number;
@@ -79,6 +81,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenRulesGuide,
   onOpenWordTemplates,
   wordTemplatesCount = 0,
+  onOpenProsecutors,
+  prosecutorsCount = 0,
   onOpenBrowserNotifications,
   browserNotificationActive = false,
   browserNotificationEligibleCount = 0,
@@ -324,11 +328,30 @@ export const Header: React.FC<HeaderProps> = ({
                 title="อัปโหลดไฟล์แบบฟอร์ม Microsoft Word (.docx) ต้นฉบับสำนักงาน และสั่งสร้างเอกสารจากข้อมูลสำนวน"
               >
                 <FileText className="w-3.5 h-3.5 text-blue-300" />
-                <span className="hidden sm:inline">แม่แบบ Word (.docx)</span>
-                <span className="sm:hidden">Word</span>
+                <span className="hidden sm:inline">ฟอร์มคำร้องต่างๆ</span>
+                <span className="sm:hidden">คำร้อง</span>
                 {wordTemplatesCount > 0 && (
                   <span className="bg-blue-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums">
                     {wordTemplatesCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* Prosecutor Directory Button */}
+            {onOpenProsecutors && (
+              <button
+                type="button"
+                onClick={onOpenProsecutors}
+                className="flex items-center gap-1.5 bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                title="เพิ่มหรือลบรายชื่ออัยการในระบบ และกำหนดชื่อย่อสำหรับเลือกอัตโนมัติ"
+              >
+                <Users className="w-3.5 h-3.5 text-indigo-300" />
+                <span className="hidden sm:inline">รายชื่ออัยการ</span>
+                <span className="sm:hidden">อัยการ</span>
+                {prosecutorsCount > 0 && (
+                  <span className="bg-indigo-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums">
+                    {prosecutorsCount}
                   </span>
                 )}
               </button>

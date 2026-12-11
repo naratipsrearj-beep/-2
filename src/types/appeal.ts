@@ -245,6 +245,8 @@ export type ActivityActionType =
   | 'roster_uploaded'         // อัปโหลดตารางเวรชี้
   | 'word_template_uploaded'  // อัปโหลดแม่แบบ Word (.docx)
   | 'word_template_deleted'   // ลบแม่แบบ Word (.docx)
+  | 'prosecutor_added'        // เพิ่มชื่ออัยการในระบบ
+  | 'prosecutor_deleted'      // ลบชื่ออัยการออกจากระบบ
   | 'other';
 
 export interface ActivityLog {
@@ -326,6 +328,17 @@ export interface WordTemplate {
   defaultOutputNamePattern?: string;   // รูปแบบชื่อไฟล์เมื่อดาวน์โหลด
   uploadedBy?: string;
   uploadedAt: string;
+  updatedAt: string;
+}
+
+// ==================== ทำเนียบรายชื่ออัยการในระบบ (Prosecutor Directory) ====================
+export interface ProsecutorProfile {
+  id: string;
+  fullName: string;          // ชื่อ-สกุลเต็ม เช่น "นายธนพล บุญเจริญ"
+  shortName?: string;        // ชื่อย่อ/คีย์ลัด เช่น "ธพ", "กช", "อ.ก"
+  position?: string;         // ตำแหน่ง (ไม่บังคับ) เช่น "อัยการจังหวัดประจำสำนักงานอัยการสูงสุด"
+  createdBy?: string;
+  createdAt: string;
   updatedAt: string;
 }
 

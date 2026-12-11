@@ -1226,7 +1226,7 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
                                                   title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง"
                                                 >
                                                   <FileText className="w-3 h-3 text-blue-700" />
-                                                  <span>แม่แบบ Word</span>
+                                                  <span>ฟอร์มคำร้องต่างๆ</span>
                                                 </button>
                                               )}
                                               <button

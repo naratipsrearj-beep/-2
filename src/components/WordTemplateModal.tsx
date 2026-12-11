@@ -15,9 +15,12 @@ import {
   FileDown,
   FolderOpen,
   Plus,
+  Users,
 } from 'lucide-react';
-import { AppealCase, WordTemplate } from '../types/appeal';
+import { AppealCase, WordTemplate, ProsecutorProfile } from '../types/appeal';
 import { formatThaiDate } from '../utils/dateUtils';
+import { isProsecutorPlaceholderTag } from '../utils/prosecutorUtils';
+import { ProsecutorSmartInput } from './ProsecutorSmartInput';
 import {
   MAX_WORD_TEMPLATE_BYTES,
   WORD_TEMPLATE_CATEGORIES,
@@ -43,6 +46,11 @@ interface WordTemplateModalProps {
   uploaderName: string;
   onSaveTemplate: (template: WordTemplate, isNew: boolean) => Promise<void> | void;
   onDeleteTemplate: (template: WordTemplate) => Promise<void> | void;
+  prosecutors?: ProsecutorProfile[];
+  canManageProsecutors?: boolean;
+  onSaveProsecutor?: (input: { id?: string; fullName: string; shortName?: string; position?: string }) => Promise<ProsecutorProfile | void>;
+  onDeleteProsecutor?: (prosecutor: ProsecutorProfile) => Promise<void> | void;
+  onOpenProsecutorDirectory?: () => void;
   onToast?: (message: string) => void;
 }
 
@@ -65,6 +73,11 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
   uploaderName,
   onSaveTemplate,
   onDeleteTemplate,
+  prosecutors = [],
+  canManageProsecutors = false,
+  onSaveProsecutor,
+  onDeleteProsecutor,
+  onOpenProsecutorDirectory,
   onToast,
 }) => {
   const [activeTab, setActiveTab] = useState<'export' | 'manage' | 'guide'>(initialTab);
@@ -144,10 +157,10 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
     [templates, selectedTemplateId]
   );
 
-  // Auto-computed dictionary for active case
+  // Auto-computed dictionary for active case (including resolving "อ.<ชื่อ>" -> full prosecutor name)
   const baseCaseData = useMemo(
-    () => buildCaseTemplateData(selectedCase),
-    [selectedCase]
+    () => buildCaseTemplateData(selectedCase, undefined, prosecutors),
+    [selectedCase, prosecutors]
   );
 
   // Reset overrides and output filename when case or template changes
@@ -341,7 +354,7 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
     setExportError(null);
     setIsExporting(true);
     try {
-      const mergedData = buildCaseTemplateData(selectedCase, fieldOverrides);
+      const mergedData = buildCaseTemplateData(selectedCase, fieldOverrides, prosecutors);
       const blob = generateFilledWordBlob(selectedTemplate, mergedData);
       const finalName =
         outputFilename.trim() ||
@@ -404,7 +417,7 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-white font-['Prompt',sans-serif] truncate">
-                  แม่แบบเอกสาร Microsoft Word (.docx)
+                  ฟอร์มคำร้องต่างๆ (Microsoft Word .docx)
                 </h2>
                 <span className="text-xs text-slate-300 tabular-nums">
                   · {templates.length} แม่แบบในระบบ
@@ -470,18 +483,32 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              downloadStarterSampleDocx();
-              onToast?.('ดาวน์โหลดไฟล์แม่แบบตัวอย่าง (.docx) เรียบร้อยแล้ว');
-            }}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-            title="ดาวน์โหลดไฟล์ Word (.docx) ตัวอย่างที่มีตัวแปร {เลขดำ}, {ผู้ต้องหา}, {วันครบอุทธรณ์} พร้อมใช้งาน"
-          >
-            <Download className="w-3.5 h-3.5 text-blue-600" />
-            <span>ดาวน์โหลดไฟล์ตัวอย่าง (.docx)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenProsecutorDirectory && (
+              <button
+                type="button"
+                onClick={onOpenProsecutorDirectory}
+                className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                title="เพิ่ม ลบ และกำหนดชื่อย่อรายชื่ออัยการในระบบ"
+              >
+                <Users className="w-3.5 h-3.5 text-indigo-600" />
+                <span>จัดการรายชื่ออัยการ ({prosecutors.length})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                downloadStarterSampleDocx();
+                onToast?.('ดาวน์โหลดไฟล์แม่แบบตัวอย่าง (.docx) เรียบร้อยแล้ว');
+              }}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+              title="ดาวน์โหลดไฟล์ Word (.docx) ตัวอย่างที่มีตัวแปร {เลขดำ}, {ผู้ต้องหา}, {วันครบอุทธรณ์} พร้อมใช้งาน"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-600" />
+              <span>ดาวน์โหลดไฟล์ตัวอย่าง (.docx)</span>
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -683,25 +710,48 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
                                     ตัวแปรเพิ่มเติมในไฟล์ที่กรอกระบุเพิ่มเองได้ ({customPlaceholders.length})
                                   </div>
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                    {customPlaceholders.map((tag) => (
-                                      <div key={tag}>
-                                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                          <code className="font-mono text-amber-800">{`{${tag}}`}</code>
-                                        </label>
-                                        <input
-                                          type="text"
-                                          value={fieldOverrides[tag] ?? ''}
-                                          onChange={(e) =>
-                                            setFieldOverrides((prev) => ({
-                                              ...prev,
-                                              [tag]: e.target.value,
-                                            }))
-                                          }
-                                          placeholder={`ระบุค่าสำหรับ ${tag}...`}
-                                          className="w-full px-2.5 py-1.5 text-xs border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
-                                        />
-                                      </div>
-                                    ))}
+                                    {customPlaceholders.map((tag) => {
+                                      const isProsecutorTag = isProsecutorPlaceholderTag(tag);
+                                      return (
+                                        <div key={tag} className={isProsecutorTag ? 'sm:col-span-2' : ''}>
+                                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                            <code className="font-mono text-amber-800">{`{${tag}}`}</code>
+                                          </label>
+                                          {isProsecutorTag ? (
+                                            <ProsecutorSmartInput
+                                              value={fieldOverrides[tag] ?? ''}
+                                              onChange={(val) =>
+                                                setFieldOverrides((prev) => ({
+                                                  ...prev,
+                                                  [tag]: val,
+                                                }))
+                                              }
+                                              prosecutors={prosecutors}
+                                              placeholder={`ระบุค่าสำหรับ ${tag} หรือพิมพ์ชื่อย่อ / คลิกเลือกจากแท็บด้านล่าง...`}
+                                              canManageProsecutors={canManageProsecutors}
+                                              onQuickAddProsecutor={onSaveProsecutor}
+                                              onDeleteProsecutor={onDeleteProsecutor}
+                                              onOpenDirectoryManager={onOpenProsecutorDirectory}
+                                              compactTabs
+                                              inputClassName="w-full px-2.5 py-1.5 text-xs border border-amber-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                                            />
+                                          ) : (
+                                            <input
+                                              type="text"
+                                              value={fieldOverrides[tag] ?? ''}
+                                              onChange={(e) =>
+                                                setFieldOverrides((prev) => ({
+                                                  ...prev,
+                                                  [tag]: e.target.value,
+                                                }))
+                                              }
+                                              placeholder={`ระบุค่าสำหรับ ${tag}...`}
+                                              className="w-full px-2.5 py-1.5 text-xs border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                                            />
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 </div>
                               )}
@@ -715,26 +765,50 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                     {knownPlaceholders.map((tag) => {
                                       const normalized = tag.trim().replace(/\s+/g, ' ');
+                                      const rawAuto = baseCaseData[tag] || baseCaseData[normalized] || '';
                                       const val =
                                         fieldOverrides[tag] !== undefined
                                           ? fieldOverrides[tag]
-                                          : baseCaseData[tag] || baseCaseData[normalized] || '';
+                                          : rawAuto === '-'
+                                          ? ''
+                                          : rawAuto;
+                                      const isProsecutorTag = isProsecutorPlaceholderTag(tag);
                                       return (
-                                        <div key={tag}>
+                                        <div key={tag} className={isProsecutorTag ? 'sm:col-span-2' : ''}>
                                           <label className="block text-[11px] font-semibold text-slate-600 mb-1 break-words">
                                             <code className="font-mono text-blue-700 break-all">{`{${tag}}`}</code>
                                           </label>
-                                          <input
-                                            type="text"
-                                            value={val}
-                                            onChange={(e) =>
-                                              setFieldOverrides((prev) => ({
-                                                ...prev,
-                                                [tag]: e.target.value,
-                                              }))
-                                            }
-                                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                                          />
+                                          {isProsecutorTag ? (
+                                            <ProsecutorSmartInput
+                                              value={val}
+                                              onChange={(nextVal) =>
+                                                setFieldOverrides((prev) => ({
+                                                  ...prev,
+                                                  [tag]: nextVal,
+                                                }))
+                                              }
+                                              prosecutors={prosecutors}
+                                              placeholder={`พิมพ์ชื่อหรือชื่อย่ออัยการ หรือคลิกแท็บตัวเลือกด้านล่าง...`}
+                                              canManageProsecutors={canManageProsecutors}
+                                              onQuickAddProsecutor={onSaveProsecutor}
+                                              onDeleteProsecutor={onDeleteProsecutor}
+                                              onOpenDirectoryManager={onOpenProsecutorDirectory}
+                                              compactTabs
+                                              inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                                            />
+                                          ) : (
+                                            <input
+                                              type="text"
+                                              value={val}
+                                              onChange={(e) =>
+                                                setFieldOverrides((prev) => ({
+                                                  ...prev,
+                                                  [tag]: e.target.value,
+                                                }))
+                                              }
+                                              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                                            />
+                                          )}
                                         </div>
                                       );
                                     })}

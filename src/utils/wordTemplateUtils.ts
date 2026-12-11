@@ -1,7 +1,8 @@
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { addDays, addMonths, format, isValid } from 'date-fns';
-import { AppealCase, WordTemplate } from '../types/appeal';
+import { AppealCase, WordTemplate, ProsecutorProfile } from '../types/appeal';
+import { resolveProsecutorFullName } from './prosecutorUtils';
 import {
   formatThaiDate,
   getTodayString,
@@ -57,6 +58,7 @@ export const WORD_TEMPLATE_PLACEHOLDER_DOCS: PlaceholderDocItem[] = [
   { tag: 'ผู้ต้องหา', label: 'ชื่อผู้ต้องหา / จำเลย', category: 'parties', description: 'รายชื่อจำเลย/ผู้ต้องหาในสำนวน' },
   { tag: 'จำเลย', label: 'ชื่อจำเลย (เหมือนผู้ต้องหา)', category: 'parties', description: 'ใช้แทน {ผู้ต้องหา} ได้' },
   { tag: 'อัยการ', label: 'อัยการเจ้าของสำนวน', category: 'parties', description: 'ชื่ออัยการผู้รับผิดชอบสำนวน' },
+  { tag: 'พนักงานอัยการเจ้าของสำนวน', label: 'พนักงานอัยการเจ้าของสำนวน', category: 'parties', description: 'ชื่อพนักงานอัยการเจ้าของสำนวน (รองรับฟอร์มคำร้องต่างๆ)' },
   { tag: 'อัยการเวรชี้', label: 'อัยการเวรชี้', category: 'parties', description: 'ชื่ออัยการเวรชี้ที่เสนอสำนวน' },
 
   // วันที่และกำหนดเวลา
@@ -306,7 +308,8 @@ export function getCaseStatusSummaryText(caseItem?: AppealCase | null): string {
 
 export function buildCaseTemplateData(
   caseItem?: AppealCase | null,
-  customOverrides?: Record<string, string>
+  customOverrides?: Record<string, string>,
+  prosecutors: ProsecutorProfile[] = []
 ): Record<string, string> {
   const todayStr = getTodayString();
   const [ty, tm, td] = todayStr.split('-').map(Number);
@@ -353,8 +356,16 @@ export function buildCaseTemplateData(
   const caseType = caseItem.caseType || 'อาญา';
   const plaintiff = caseItem.plaintiff || 'พนักงานอัยการจังหวัดเพชรบุรี';
   const defendant = caseItem.defendant || '-';
-  const prosecutor = caseItem.prosecutorName || caseItem.responsiblePerson || '-';
-  const dutyOfficer = caseItem.submittedToDutyOfficer || '-';
+  const rawCaseOwner = caseItem.responsiblePerson || caseItem.prosecutorName || '-';
+  const rawDutyOfficer = caseItem.submittedToDutyOfficer || caseItem.prosecutorName || '-';
+  const caseOwnerProsecutor =
+    prosecutors.length > 0
+      ? resolveProsecutorFullName(rawCaseOwner, prosecutors)
+      : rawCaseOwner;
+  const dutyOfficer =
+    prosecutors.length > 0
+      ? resolveProsecutorFullName(rawDutyOfficer, prosecutors)
+      : rawDutyOfficer;
 
   const filingShort = caseItem.filingDate ? formatThaiDate(caseItem.filingDate, { short: true }) : '-';
   const filingFull = caseItem.filingDate ? formatThaiDate(caseItem.filingDate, { short: false }) : '-';
@@ -426,8 +437,13 @@ export function buildCaseTemplateData(
     โจทก์: plaintiff,
     ผู้ต้องหา: defendant,
     จำเลย: defendant,
-    อัยการ: prosecutor,
-    อัยการเจ้าของสำนวน: prosecutor,
+    อัยการ: caseOwnerProsecutor,
+    อัยการเจ้าของสำนวน: caseOwnerProsecutor,
+    พนักงานอัยการเจ้าของสำนวน: caseOwnerProsecutor,
+    พนักงานอัยการผู้รับผิดชอบ: caseOwnerProsecutor,
+    พนักงานอัยการ: caseOwnerProsecutor,
+    ชื่ออัยการเจ้าของสำนวน: caseOwnerProsecutor,
+    ชื่อพนักงานอัยการเจ้าของสำนวน: caseOwnerProsecutor,
     อัยการเวรชี้: dutyOfficer,
     วันที่ฟ้อง: filingShort,
     วันที่ฟ้อง_เต็ม: filingFull,
@@ -470,8 +486,11 @@ export function buildCaseTemplateData(
     caseType,
     plaintiff,
     defendant,
-    prosecutorName: prosecutor,
-    responsiblePerson: prosecutor,
+    prosecutorName:
+      prosecutors.length > 0
+        ? resolveProsecutorFullName(caseItem.prosecutorName || caseOwnerProsecutor, prosecutors)
+        : caseItem.prosecutorName || caseOwnerProsecutor,
+    responsiblePerson: caseOwnerProsecutor,
     filingDate: filingShort,
     judgmentDate: judgmentShort,
     appealDeadline: deadlineShort,

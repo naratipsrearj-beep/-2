@@ -27,7 +27,7 @@ import {
   X
 } from 'lucide-react';
 
-import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup, WordTemplate } from './types/appeal';
+import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup, WordTemplate, ProsecutorProfile } from './types/appeal';
 import { initAuth, googleSignIn, logout, getAccessToken, AppAuthUser, loginWithAdminPin, getSavedPinAdminSession, clearPinAdminSession, getPinSessionStorageKey } from './services/auth';
 import {
   fetchAppealCases,
@@ -51,6 +51,8 @@ import {
   saveActivityLogs,
   getSavedWordTemplates,
   saveWordTemplates,
+  getSavedProsecutors,
+  saveProsecutorsToLocal,
 } from './services/storageService';
 import { getTodayDuty } from './services/dutyService';
 import {
@@ -97,6 +99,9 @@ import {
   subscribeToWordTemplates,
   saveWordTemplateToFirestore,
   deleteWordTemplateFromFirestore,
+  subscribeToProsecutors,
+  saveProsecutorToFirestore,
+  deleteProsecutorFromFirestore,
 } from './services/firestoreService';
 
 import { Header } from './components/Header';
@@ -141,6 +146,8 @@ import { CaseRevisionHistoryModal } from './components/CaseRevisionHistoryModal'
 import { MonthlyPdfExportModal } from './components/MonthlyPdfExportModal';
 import { CaseDetailModal } from './components/CaseDetailModal';
 import { WordTemplateModal } from './components/WordTemplateModal';
+import { ProsecutorDirectoryModal } from './components/ProsecutorDirectoryModal';
+import { generateProsecutorId, suggestShortNameFromFullName } from './utils/prosecutorUtils';
 import {
   getSavedRevisions,
   saveRevisions,
@@ -285,6 +292,10 @@ export default function App() {
     caseItem?: AppealCase | null;
     initialTab?: 'export' | 'manage' | 'guide';
   }>({ isOpen: false });
+
+  // System Prosecutor Directory (รายชื่ออัยการในระบบ + ชื่อย่อ)
+  const [prosecutors, setProsecutors] = useState<ProsecutorProfile[]>(() => getSavedProsecutors());
+  const [isProsecutorDirectoryOpen, setIsProsecutorDirectoryOpen] = useState(false);
 
   // Data Rollback & Revisions (ระบบย้อนกลับข้อมูลที่กรอกไปแล้วและกู้คืนสำนวน)
   const [revisions, setRevisions] = useState<CaseRevision[]>(() => getSavedRevisions());
@@ -996,6 +1007,15 @@ export default function App() {
       (err) => console.warn('Real-time word templates sync error:', err)
     );
 
+    // 8. Real-time subscribe to System Prosecutor Directory
+    const unsubProsecutors = subscribeToProsecutors(
+      (remoteProsecutors) => {
+        setProsecutors(remoteProsecutors);
+        saveProsecutorsToLocal(remoteProsecutors);
+      },
+      (err) => console.warn('Real-time prosecutors sync error:', err)
+    );
+
     return () => {
       unsubCases();
       unsubRosters();
@@ -1004,6 +1024,7 @@ export default function App() {
       if (unsubRequests) unsubRequests();
       unsubLogs();
       unsubWordTemplates();
+      unsubProsecutors();
     };
   }, [user]);
 
@@ -1033,6 +1054,10 @@ export default function App() {
   useEffect(() => {
     saveWordTemplates(wordTemplates);
   }, [wordTemplates]);
+
+  useEffect(() => {
+    saveProsecutorsToLocal(prosecutors);
+  }, [prosecutors]);
 
   useEffect(() => {
     saveSheetConfig(sheetConfig);
@@ -3300,6 +3325,101 @@ export default function App() {
     );
   };
 
+  const handleSaveProsecutor = async (input: {
+    id?: string;
+    fullName: string;
+    shortName?: string;
+    position?: string;
+  }): Promise<ProsecutorProfile> => {
+    const cleanFullName = input.fullName.trim();
+    const existingById = input.id ? prosecutors.find((p) => p.id === input.id) : undefined;
+    const existingByName = !existingById
+      ? prosecutors.find((p) => p.fullName.trim().toLowerCase() === cleanFullName.toLowerCase())
+      : undefined;
+    const target = existingById || existingByName;
+    const now = new Date().toISOString();
+    const isNew = !target;
+
+    const cleanShortName =
+      input.shortName !== undefined
+        ? input.shortName.trim() || undefined
+        : target?.shortName || suggestShortNameFromFullName(cleanFullName) || undefined;
+
+    const cleanPosition =
+      input.position !== undefined ? input.position.trim() || undefined : target?.position;
+
+    const actorName = isPinAdmin
+      ? 'ผู้ดูแลระบบ (Admin PIN)'
+      : isPinAppealOfficer
+        ? 'เจ้าหน้าที่คุมอุทธรณ์ (PIN)'
+        : user?.displayName || user?.email || 'ผู้ใช้งาน';
+
+    const profile: ProsecutorProfile = {
+      id: target?.id || generateProsecutorId(),
+      fullName: cleanFullName,
+      shortName: cleanShortName,
+      position: cleanPosition,
+      createdBy: target?.createdBy || actorName,
+      createdAt: target?.createdAt || now,
+      updatedAt: now,
+    };
+
+    try {
+      await saveProsecutorToFirestore(profile);
+    } catch (err) {
+      console.warn('Firestore save prosecutor fallback to local:', err);
+    }
+
+    setProsecutors((prev) => {
+      const filtered = prev.filter((p) => p.id !== profile.id);
+      const next = [profile, ...filtered].sort((a, b) => a.fullName.localeCompare(b.fullName, 'th'));
+      saveProsecutorsToLocal(next);
+      return next;
+    });
+
+    logAction(
+      'prosecutor_added',
+      isNew ? 'เพิ่มชื่ออัยการในระบบ' : 'แก้ไขข้อมูลอัยการในระบบ',
+      profile.fullName,
+      `${isNew ? 'เพิ่มรายชื่อ' : 'อัปเดตข้อมูล'} "${profile.fullName}"${profile.shortName ? ` (ชื่อย่อ: ${profile.shortName})` : ''}`,
+      { prosecutorId: profile.id, shortName: profile.shortName || '' },
+      profile.id
+    );
+
+    showToast(
+      isNew
+        ? `เพิ่มรายชื่อ "${profile.fullName}"${profile.shortName ? ` (ย่อ: ${profile.shortName})` : ''} เข้าระบบแล้ว`
+        : `อัปเดตข้อมูล "${profile.fullName}" เรียบร้อยแล้ว`
+    );
+
+    return profile;
+  };
+
+  const handleDeleteProsecutor = async (prosecutor: ProsecutorProfile) => {
+    try {
+      await deleteProsecutorFromFirestore(prosecutor.id);
+    } catch (err) {
+      console.warn('Firestore delete prosecutor fallback to local:', err);
+    }
+
+    setProsecutors((prev) => {
+      const next = prev.filter((p) => p.id !== prosecutor.id);
+      saveProsecutorsToLocal(next);
+      return next;
+    });
+
+    logAction(
+      'prosecutor_deleted',
+      'ลบชื่ออัยการออกจากระบบ',
+      prosecutor.fullName,
+      `ลบรายชื่อ "${prosecutor.fullName}"${prosecutor.shortName ? ` (ชื่อย่อ: ${prosecutor.shortName})` : ''} ออกจากระบบ`,
+      { prosecutorId: prosecutor.id },
+      prosecutor.id
+    );
+
+    showToast(`ลบรายชื่อ "${prosecutor.fullName}" ออกจากระบบแล้ว`);
+  };
+
   hasBlockingModalOpenRef.current = Boolean(
     authInitializing ||
       !user ||
@@ -3326,6 +3446,7 @@ export default function App() {
       isRulesGuideOpen ||
       monthlyPdfExportState.isOpen ||
       wordTemplateModalState.isOpen ||
+      isProsecutorDirectoryOpen ||
       confirmDialog.isOpen
   );
 
@@ -3484,6 +3605,8 @@ export default function App() {
         onOpenRulesGuide={() => setIsRulesGuideOpen(true)}
         onOpenWordTemplates={() => handleOpenWordTemplateModal(null, wordTemplates.length > 0 ? 'export' : 'manage')}
         wordTemplatesCount={wordTemplates.length}
+        onOpenProsecutors={() => setIsProsecutorDirectoryOpen(true)}
+        prosecutorsCount={prosecutors.length}
       />
 
       {/* Main Container */}
@@ -4074,6 +4197,10 @@ export default function App() {
           dutyRosters={dutyRosters}
           hasSheetConnected={!!sheetConfig}
           existingCases={cases}
+          prosecutors={prosecutors}
+          onSaveProsecutor={(canEdit || canComplete) ? handleSaveProsecutor : undefined}
+          onDeleteProsecutor={(canEdit || canComplete) ? handleDeleteProsecutor : undefined}
+          onOpenProsecutorDirectory={() => setIsProsecutorDirectoryOpen(true)}
         />
       )}
 
@@ -4208,6 +4335,10 @@ export default function App() {
         dutyRosters={dutyRosters}
         existingCases={cases}
         onOpenRevisions={handleOpenRevisions}
+        prosecutors={prosecutors}
+        onSaveProsecutor={(canEdit || canComplete) ? handleSaveProsecutor : undefined}
+        onDeleteProsecutor={(canEdit || canComplete) ? handleDeleteProsecutor : undefined}
+        onOpenProsecutorDirectory={() => setIsProsecutorDirectoryOpen(true)}
       />
 
       {/* Record Judgment Modal (สำหรับบันทึกคำพิพากษาและเริ่มคุมอุทธรณ์ 1 เดือนเมื่อศาลตัดสิน) */}
@@ -4367,6 +4498,23 @@ export default function App() {
         }
         onSaveTemplate={handleSaveWordTemplate}
         onDeleteTemplate={handleDeleteWordTemplate}
+        prosecutors={prosecutors}
+        canManageProsecutors={canEdit || canComplete}
+        onSaveProsecutor={handleSaveProsecutor}
+        onDeleteProsecutor={handleDeleteProsecutor}
+        onOpenProsecutorDirectory={() => setIsProsecutorDirectoryOpen(true)}
+        onToast={showToast}
+      />
+
+      <ProsecutorDirectoryModal
+        isOpen={isProsecutorDirectoryOpen}
+        onClose={() => setIsProsecutorDirectoryOpen(false)}
+        prosecutors={prosecutors}
+        cases={cases}
+        dutyRosters={dutyRosters}
+        canManage={canEdit || canComplete}
+        onSaveProsecutor={handleSaveProsecutor}
+        onDeleteProsecutor={handleDeleteProsecutor}
         onToast={showToast}
       />
 

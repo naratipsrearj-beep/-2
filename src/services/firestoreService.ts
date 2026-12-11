@@ -16,7 +16,7 @@ import {
   limit
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog, WordTemplate } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog, WordTemplate, ProsecutorProfile } from '../types/appeal';
 import { isSampleCaseId } from './storageService';
 import { auth } from './auth';
 
@@ -1129,3 +1129,77 @@ export async function deleteWordTemplateFromFirestore(templateId: string): Promi
   }
 }
 
+// ==================== System Prosecutor Directory Collection ====================
+
+/**
+ * Subscribe in real time to saved system prosecutors (bounded to 200 entries)
+ */
+export function subscribeToProsecutors(
+  onData: (prosecutors: ProsecutorProfile[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'prosecutors';
+  const prosecutorsQuery = query(collection(db, path), limit(200));
+  return onSnapshot(
+    prosecutorsQuery,
+    (snapshot) => {
+      const list: ProsecutorProfile[] = [];
+      snapshot.forEach((d) => {
+        list.push({
+          id: d.id,
+          ...d.data(),
+        } as ProsecutorProfile);
+      });
+      list.sort((a, b) => a.fullName.localeCompare(b.fullName, 'th'));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrappedErr: any) {
+        if (onError) onError(wrappedErr);
+      }
+    }
+  );
+}
+
+/**
+ * Save or update a prosecutor in Firestore (lengths match firebase-blueprint.json & firestore.rules)
+ */
+export async function saveProsecutorToFirestore(prosecutor: ProsecutorProfile): Promise<void> {
+  const safeId = prosecutor.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `prosecutors/${safeId}`;
+  const cleanPayload: Record<string, any> = {
+    id: safeId,
+    fullName: prosecutor.fullName.trim().slice(0, 160),
+    createdAt: prosecutor.createdAt.slice(0, 64),
+    updatedAt: prosecutor.updatedAt.slice(0, 64),
+  };
+  if (prosecutor.shortName && prosecutor.shortName.trim()) {
+    cleanPayload.shortName = prosecutor.shortName.trim().slice(0, 40);
+  }
+  if (prosecutor.position && prosecutor.position.trim()) {
+    cleanPayload.position = prosecutor.position.trim().slice(0, 140);
+  }
+  if (prosecutor.createdBy && prosecutor.createdBy.trim()) {
+    cleanPayload.createdBy = prosecutor.createdBy.trim().slice(0, 140);
+  }
+
+  try {
+    await setDoc(doc(db, 'prosecutors', safeId), cleanPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Delete a prosecutor from Firestore
+ */
+export async function deleteProsecutorFromFirestore(prosecutorId: string): Promise<void> {
+  const path = `prosecutors/${prosecutorId}`;
+  try {
+    await deleteDoc(doc(db, 'prosecutors', prosecutorId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

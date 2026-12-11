@@ -1,4 +1,4 @@
-import { AppealCase, DailyJudgmentFollowUp, SheetConfig, MonthlyDutyRoster, ActivityLog, WordTemplate } from '../types/appeal';
+import { AppealCase, DailyJudgmentFollowUp, SheetConfig, MonthlyDutyRoster, ActivityLog, WordTemplate, ProsecutorProfile } from '../types/appeal';
 
 const STORAGE_KEY_CASES = 'appeal_tracker_cases_v2';
 const STORAGE_KEY_FOLLOWUPS = 'appeal_tracker_followups_v2';
@@ -6,6 +6,7 @@ const STORAGE_KEY_SHEET_CONFIG = 'appeal_tracker_sheet_config_v2';
 const STORAGE_KEY_DUTY_ROSTERS = 'appeal_tracker_duty_rosters_v2';
 const STORAGE_KEY_ACTIVITY_LOGS = 'appeal_tracker_activity_logs_v1';
 const STORAGE_KEY_WORD_TEMPLATES = 'appeal_tracker_word_templates_v1';
+const STORAGE_KEY_PROSECUTORS = 'appeal_tracker_prosecutors_v1';
 
 // Purge legacy v1 cache to prevent resurrecting deleted cases
 try {
@@ -687,4 +688,24 @@ export function saveWordTemplates(templates: WordTemplate[]) {
   }
 }
 
+export function getSavedProsecutors(): ProsecutorProfile[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_PROSECUTORS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (err) {
+    console.warn('Failed to read saved prosecutors:', err);
+  }
+  return [];
+}
+
+export function saveProsecutorsToLocal(prosecutors: ProsecutorProfile[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY_PROSECUTORS, JSON.stringify(prosecutors));
+  } catch (err) {
+    console.warn('Failed to save prosecutors to localStorage:', err);
+  }
+}
 

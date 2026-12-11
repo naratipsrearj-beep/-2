@@ -181,6 +181,21 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "name", "category", "fileName", "fileSize", "contentBase64", "detectedPlaceholders", "uploadedAt", "updatedAt"]
+    },
+    "prosecutor": {
+      "title": "ProsecutorProfile",
+      "description": "รายชื่ออัยการในระบบ พร้อมชื่อย่อสำหรับเลือกหรือพิมพ์ย่ออัตโนมัติในฟอร์มคำร้องและสำนวนคดี",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "shortName": { "type": "string", "maxLength": 40 },
+        "position": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "fullName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -215,6 +230,10 @@
     "/word_templates/{templateId}": {
       "schema": "word_template",
       "description": "แม่แบบไฟล์ Microsoft Word (.docx) ที่อัปโหลดไว้สำหรับออกเอกสารในแต่ละแบบฟอร์ม"
+    },
+    "/prosecutors/{prosecutorId}": {
+      "schema": "prosecutor",
+      "description": "รายชื่อพนักงานอัยการในระบบและชื่อย่อสำหรับเลือกกรอกฟอร์มคำร้องต่างๆ และสำนวนคดี"
     }
   }
 }

@@ -339,6 +339,20 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
           dot: 'bg-rose-400',
           title: 'ลบแม่แบบ Word',
         };
+      case 'prosecutor_added':
+        return {
+          icon: <CheckCircle2 className="w-4 h-4 text-indigo-400" />,
+          bg: 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300',
+          dot: 'bg-indigo-400',
+          title: 'เพิ่มรายชื่ออัยการ',
+        };
+      case 'prosecutor_deleted':
+        return {
+          icon: <Trash2 className="w-4 h-4 text-rose-400" />,
+          bg: 'bg-rose-500/15 border-rose-500/30 text-rose-300',
+          dot: 'bg-rose-400',
+          title: 'ลบรายชื่ออัยการ',
+        };
       default:
         return {
           icon: <History className="w-4 h-4 text-slate-400" />,

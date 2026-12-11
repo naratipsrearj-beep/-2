@@ -2973,7 +2973,7 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                               title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
                             >
                               <FileText className="w-3.5 h-3.5 text-blue-700" />
-                              <span>แม่แบบ Word</span>
+                              <span>ฟอร์มคำร้องต่างๆ</span>
                             </button>
                           )}
 
@@ -3633,7 +3633,7 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                 title="นำข้อมูลสำนวนนี้กรอกลงแม่แบบ Word (.docx) เพื่อพิมพ์คำร้อง/เอกสาร"
                               >
                                 <FileText className="w-3.5 h-3.5 text-blue-700" />
-                                <span>แม่แบบ Word</span>
+                                <span>ฟอร์มคำร้องต่างๆ</span>
                               </button>
                             )}
 

@@ -631,7 +631,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                 className="px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>แม่แบบ Word (.docx)</span>
+                <span>ฟอร์มคำร้องต่างๆ</span>
               </button>
             )}
 

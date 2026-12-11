@@ -290,7 +290,7 @@ export const CopyCaseDropdown: React.FC<CopyCaseDropdownProps> = ({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold text-slate-900 flex items-center gap-1">
-                    <span>ออกเอกสาร Word (.docx)</span>
+                    <span>ฟอร์มคำร้องต่างๆ (.docx)</span>
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
                     เติมข้อมูลสำนวนลงไฟล์แม่แบบสำนักงาน (.docx) พร้อมสั่งพิมพ์
@@ -523,7 +523,7 @@ export const CopyCaseDropdown: React.FC<CopyCaseDropdownProps> = ({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="font-semibold text-slate-900 flex items-center gap-1">
-                  <span>ออกเอกสาร Word (.docx)</span>
+                  <span>ฟอร์มคำร้องต่างๆ (.docx)</span>
                 </div>
                 <div className="text-[10px] text-slate-500 mt-0.5">
                   เติมข้อมูลสำนวนลงไฟล์แม่แบบสำนักงาน (.docx) พร้อมสั่งพิมพ์

@@ -26,7 +26,7 @@ import {
   Loader2,
   Users
 } from 'lucide-react';
-import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster } from '../types/appeal';
+import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster, ProsecutorProfile } from '../types/appeal';
 import { calculateAppealDeadline, calculateSeveredDeadline, checkFilingAfterJudgmentAnomaly, checkJudgmentDelayedAfterFiling, formatThaiDate, getTodayString } from '../utils/dateUtils';
 import { hasSeveredKeywordInNotes } from '../utils/appointmentUtils';
 import { getNextAnnualSequencePreview } from '../utils/annualCaseControlUtils';
@@ -35,6 +35,7 @@ import { DutyOfficerPickerModal } from './DutyOfficerPickerModal';
 import { getDutyOfficersForDate, getAllOfficersGroupedByMonth } from '../services/dutyService';
 import { compressImageFile } from '../utils/imageUtils';
 import { findCandidateDuplicates } from '../utils/duplicateCaseUtils';
+import { ProsecutorSmartInput } from './ProsecutorSmartInput';
 
 interface AddCaseModalProps {
   isOpen: boolean;
@@ -47,6 +48,10 @@ interface AddCaseModalProps {
   hasSheetConnected: boolean;
   existingCases?: AppealCase[];
   initialPrefillCase?: Partial<AppealCase>;
+  prosecutors?: ProsecutorProfile[];
+  onSaveProsecutor?: (input: { id?: string; fullName: string; shortName?: string; position?: string }) => Promise<ProsecutorProfile | void>;
+  onDeleteProsecutor?: (prosecutor: ProsecutorProfile) => Promise<void> | void;
+  onOpenProsecutorDirectory?: () => void;
 }
 
 export const AddCaseModal: React.FC<AddCaseModalProps> = ({
@@ -60,6 +65,10 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
   hasSheetConnected,
   existingCases = [],
   initialPrefillCase,
+  prosecutors = [],
+  onSaveProsecutor,
+  onDeleteProsecutor,
+  onOpenProsecutorDirectory,
 }) => {
   const [filingDate, setFilingDate] = useState<string>(initialFilingDate || getTodayString());
   const [blackCaseNo, setBlackCaseNo] = useState('');
@@ -1491,16 +1500,21 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                   ผู้รับผิดชอบสำนวนหลัก
                 </span>
               </div>
-              <input
-                type="text"
+              <ProsecutorSmartInput
                 required
-                placeholder="ชื่ออัยการเจ้าของสำนวน เช่น นายธนพล บุญเจริญ"
+                placeholder="ชื่ออัยการเจ้าของสำนวน หรือพิมพ์ชื่อย่อ / คลิกแท็บตัวเลือก"
                 value={responsiblePerson}
-                onChange={(e) => setResponsiblePerson(e.target.value)}
-                className="w-full text-xs border border-indigo-300 rounded-lg px-2.5 py-1.5 bg-white text-indigo-950 font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                onChange={setResponsiblePerson}
+                prosecutors={prosecutors}
+                canManageProsecutors={!!onSaveProsecutor}
+                onQuickAddProsecutor={onSaveProsecutor}
+                onDeleteProsecutor={onDeleteProsecutor}
+                onOpenDirectoryManager={onOpenProsecutorDirectory}
+                compactTabs
+                inputClassName="w-full text-xs border border-indigo-300 rounded-lg px-2.5 py-1.5 bg-white text-indigo-950 font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500 shadow-2xs"
               />
               <p className="text-[10px] text-indigo-700">
-                ระบุชื่อพนักงานอัยการเจ้าของสำนวนผู้รับผิดชอบคดีนี้โดยตรง
+                ระบุชื่อพนักงานอัยการเจ้าของสำนวน พิมพ์ชื่อย่อหรือคลิกแท็บตัวเลือกด้านบนได้เลย
               </p>
             </div>
           </div>
@@ -1562,13 +1576,18 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                   ))}
                 </select>
               )}
-              <input
-                type="text"
-                placeholder="ชื่ออัยการเวรชี้ เช่น นายสมคิด ยุติธรรม"
-                value={prosecutorName}
-                onChange={(e) => setProsecutorName(e.target.value)}
-                className="flex-1 text-[11px] border border-slate-200 rounded-lg px-2.5 py-1 bg-white text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-slate-300 font-normal"
-              />
+              <div className="flex-1">
+                <ProsecutorSmartInput
+                  placeholder="ชื่ออัยการเวรชี้ หรือพิมพ์ชื่อย่อ เช่น ธพ"
+                  value={prosecutorName}
+                  onChange={setProsecutorName}
+                  prosecutors={prosecutors}
+                  canManageProsecutors={false}
+                  compactTabs
+                  maxTabsShown={6}
+                  inputClassName="w-full text-[11px] border border-slate-200 rounded-lg px-2.5 py-1 bg-white text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-slate-300 font-normal"
+                />
+              </div>
             </div>
           </div>
 
