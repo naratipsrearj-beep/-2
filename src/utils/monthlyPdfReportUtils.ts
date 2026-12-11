@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas-pro';
-import { AppealCase } from '../types/appeal';
+import { AppealCase, ProsecutorProfile } from '../types/appeal';
+import { createCaseProsecutorCanonicalizer } from './prosecutorUtils';
 import {
   formatThaiDate,
   formatThaiMonth,
@@ -260,18 +261,26 @@ export function buildMonthlyPdfReportData(
   config: Pick<
     MonthlyPdfConfig,
     'yearMonth' | 'prosecutorFilter' | 'statusFilter' | 'sortBy' | 'orientation' | 'showJudgmentColumn'
-  >
+  >,
+  prosecutorsList: ProsecutorProfile[] = []
 ): MonthlyPdfReportData {
   const monthCases = cases.filter((c) => c.filingDate && c.filingDate.startsWith(config.yearMonth));
+  const canonicalizer = createCaseProsecutorCanonicalizer(cases, prosecutorsList);
+  const resolveCaseProsecutor = (c: AppealCase) =>
+    canonicalizer.resolveName(c.responsiblePerson || c.prosecutorName, 'ไม่ระบุอัยการเจ้าของสำนวน');
+  const resolvedFilterTarget =
+    config.prosecutorFilter !== 'all'
+      ? canonicalizer.resolveName(config.prosecutorFilter, config.prosecutorFilter)
+      : 'all';
 
   const prosecutorSet = new Set<string>();
-  monthCases.forEach((c) => prosecutorSet.add(getProsecutorDisplayName(c)));
+  monthCases.forEach((c) => prosecutorSet.add(resolveCaseProsecutor(c)));
   const allProsecutorsInMonth = Array.from(prosecutorSet).sort((a, b) => a.localeCompare(b, 'th'));
 
   // Apply prosecutor & status filters
   const filteredCases = monthCases.filter((c) => {
-    if (config.prosecutorFilter !== 'all') {
-      if (getProsecutorDisplayName(c) !== config.prosecutorFilter) {
+    if (resolvedFilterTarget !== 'all') {
+      if (resolveCaseProsecutor(c) !== resolvedFilterTarget) {
         return false;
       }
     }
@@ -292,7 +301,7 @@ export function buildMonthlyPdfReportData(
         return (a.blackCaseNo || '').localeCompare(b.blackCaseNo || '', 'th');
       }
       case 'prosecutor': {
-        const pCmp = getProsecutorDisplayName(a).localeCompare(getProsecutorDisplayName(b), 'th');
+        const pCmp = resolveCaseProsecutor(a).localeCompare(resolveCaseProsecutor(b), 'th');
         if (pCmp !== 0) return pCmp;
         return (a.filingDate || '').localeCompare(b.filingDate || '');
       }
@@ -306,7 +315,7 @@ export function buildMonthlyPdfReportData(
   // Group by prosecutor
   const prosecutorMap = new Map<string, AppealCase[]>();
   sortedCases.forEach((c) => {
-    const pName = getProsecutorDisplayName(c);
+    const pName = resolveCaseProsecutor(c);
     if (!prosecutorMap.has(pName)) {
       prosecutorMap.set(pName, []);
     }
@@ -413,7 +422,7 @@ export function buildMonthlyPdfReportData(
       s1s4: formatS1S4(c),
       blackCaseNo: formatBlackCaseNo(c),
       redCaseNo: formatRedCaseNo(c),
-      prosecutorName: formatProsecutorName(c),
+      prosecutorName: canonicalizer.resolveName(c.responsiblePerson || c.prosecutorName, formatProsecutorName(c)),
       defendant: formatDefendant(c),
       caseType: c.caseType || 'คดีอาญา',
       court: c.court || '-',

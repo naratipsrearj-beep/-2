@@ -1,4 +1,5 @@
-import { AppealCase } from '../types/appeal';
+import { AppealCase, ProsecutorProfile } from '../types/appeal';
+import { createCaseProsecutorCanonicalizer } from './prosecutorUtils';
 import {
   calculateAppealDeadline,
   formatThaiDate,
@@ -134,10 +135,12 @@ function getRemainingStatus(daysLeft: number): {
  */
 export function extractPendingDuty10DaySummary(
   cases: AppealCase[],
-  refDate: Date = new Date()
+  refDate: Date = new Date(),
+  prosecutors: ProsecutorProfile[] = []
 ): PendingDuty10DaySummary {
   const entries: PendingDuty10DayEntry[] = [];
   const groupMap = new Map<string, PendingDutyProsecutorGroup>();
+  const canonicalizer = createCaseProsecutorCanonicalizer(cases, prosecutors);
 
   for (const caseItem of cases) {
     if (!isCasePendingDutyWithin10Days(caseItem, refDate)) continue;
@@ -145,9 +148,10 @@ export function extractPendingDuty10DaySummary(
     const daysLeft = getDaysRemaining(caseItem, refDate);
     const effectiveDeadline = getEffectiveAppealDeadline(caseItem);
     const isExtended = Boolean(caseItem.extendedDeadline && caseItem.extendedDeadline.trim());
-    const ownerProsecutor =
-      (caseItem.responsiblePerson || caseItem.prosecutorName || '').trim() ||
-      'ไม่ระบุชื่ออัยการ';
+    const ownerProsecutor = canonicalizer.resolveName(
+      caseItem.responsiblePerson || caseItem.prosecutorName,
+      'ไม่ระบุชื่ออัยการ'
+    );
     const { urgencyLevel, remainingLabel } = getRemainingStatus(daysLeft);
 
     entries.push({

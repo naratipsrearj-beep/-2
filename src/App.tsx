@@ -3982,6 +3982,7 @@ export default function App() {
         {activeTab === 'all' && (
           <CaseTable
             cases={cases}
+            prosecutors={prosecutors}
             canEdit={canEdit}
             canComplete={canComplete}
             initialFilter={statsFilter}
@@ -4097,6 +4098,7 @@ export default function App() {
           <MonthlyProsecutorSummaryView
             cases={cases}
             dutyRosters={dutyRosters}
+            prosecutors={prosecutors}
             initialYearMonth={monthlySummaryInitialMonth}
             canEdit={canEdit}
             canComplete={canComplete}
@@ -4130,6 +4132,7 @@ export default function App() {
           <MonthlyProsecutorHearingScheduleView
             cases={cases}
             dutyRosters={dutyRosters}
+            prosecutors={prosecutors}
             initialYearMonth={monthlySummaryInitialMonth}
             canEdit={canEdit}
             canComplete={canComplete}
@@ -4539,6 +4542,7 @@ export default function App() {
         isOpen={monthlyPdfExportState.isOpen}
         onClose={() => setMonthlyPdfExportState({ isOpen: false })}
         cases={cases}
+        prosecutors={prosecutors}
         initialYearMonth={monthlyPdfExportState.yearMonth}
         initialProsecutor={monthlyPdfExportState.prosecutorName}
         onToast={showToast}

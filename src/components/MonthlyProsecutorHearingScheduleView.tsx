@@ -28,7 +28,7 @@ import {
   Send,
   LayoutGrid
 } from 'lucide-react';
-import { AppealCase, MonthlyDutyRoster } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, ProsecutorProfile } from '../types/appeal';
 import { getTodayString, formatThaiDate } from '../utils/dateUtils';
 import {
   extractProsecutorMonthlyHearings,
@@ -46,6 +46,7 @@ import { CaseNoteHighlight } from './CaseNoteHighlight';
 interface MonthlyProsecutorHearingScheduleViewProps {
   cases: AppealCase[];
   dutyRosters?: MonthlyDutyRoster[];
+  prosecutors?: ProsecutorProfile[];
   initialYearMonth?: string;
   canEdit?: boolean;
   canComplete?: boolean;
@@ -61,6 +62,7 @@ interface MonthlyProsecutorHearingScheduleViewProps {
 export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHearingScheduleViewProps> = ({
   cases,
   dutyRosters = [],
+  prosecutors = [],
   initialYearMonth,
   canEdit = false,
   canComplete = false,
@@ -92,8 +94,11 @@ export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHea
 
   // สกัดและสรุปข้อมูลนัดศาลประจำเดือน (ครอบคลุมทุกประเภทนัด ทั้งเสร็จสิ้นและยังไม่เสร็จสิ้น)
   const result = useMemo(() => {
-    return extractProsecutorMonthlyHearings(cases, selectedMonth, { includeAllAppointmentTypes: true });
-  }, [cases, selectedMonth]);
+    return extractProsecutorMonthlyHearings(cases, selectedMonth, {
+      includeAllAppointmentTypes: true,
+      prosecutors,
+    });
+  }, [cases, selectedMonth, prosecutors]);
 
   // ตัวเลือกเดือนใน dropdown (รวม selectedMonth เสมอแม้เพิ่งเลื่อนไปเดือนใหม่)
   const monthDropdownOptions = useMemo(() => {
@@ -774,6 +779,7 @@ export const MonthlyProsecutorHearingScheduleView: React.FC<MonthlyProsecutorHea
         <MonthlyProsecutorCalendarView
           cases={cases}
           dutyRosters={dutyRosters}
+          prosecutors={prosecutors}
           yearMonth={selectedMonth}
           monthResult={result}
           filteredAppointments={filteredAllAppointments}

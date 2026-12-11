@@ -1,6 +1,7 @@
-import { AppealCase, CourtAppointmentType, MonthlyDutyRoster, DailyDutyRecord } from '../types/appeal';
+import { AppealCase, CourtAppointmentType, MonthlyDutyRoster, DailyDutyRecord, ProsecutorProfile } from '../types/appeal';
 import { classifyTargetAppointmentCategory, getAppointmentLabel, shouldDisplayAppointment } from './appointmentUtils';
 import { formatThaiDate, getCurrentMonthString, getTodayString } from './dateUtils';
+import { createCaseProsecutorCanonicalizer } from './prosecutorUtils';
 
 export type TargetAppointmentCategory = 'rights_protection' | 'investigation' | 'witness_confessed';
 
@@ -379,15 +380,17 @@ export function getAvailableHearingMonths(
 export function extractProsecutorMonthlyHearings(
   cases: AppealCase[],
   yearMonth: string,
-  options: { includeAllAppointmentTypes?: boolean } = { includeAllAppointmentTypes: true }
+  options: { includeAllAppointmentTypes?: boolean; prosecutors?: ProsecutorProfile[] } = {
+    includeAllAppointmentTypes: true,
+  }
 ): MonthHearingScheduleResult {
   const includeAll = options.includeAllAppointmentTypes !== false;
+  const canonicalizer = createCaseProsecutorCanonicalizer(cases, options.prosecutors || []);
   const allAppointments: ProsecutorHearingAppointment[] = [];
 
   cases.forEach((c) => {
     const rawProsecutor = c.responsiblePerson || c.prosecutorName;
-    const prosecutorName =
-      rawProsecutor && rawProsecutor.trim() ? rawProsecutor.trim() : 'ไม่ระบุอัยการเจ้าของสำนวน';
+    const prosecutorName = canonicalizer.resolveName(rawProsecutor, 'ไม่ระบุอัยการเจ้าของสำนวน');
 
     let hasPrimaryOnDate: string | null = null;
 
@@ -835,13 +838,16 @@ export function buildMonthlyCalendarGrid(
 export function buildProsecutorDirectory(
   cases: AppealCase[],
   dutyRosters: MonthlyDutyRoster[],
-  monthResult: MonthHearingScheduleResult
+  monthResult: MonthHearingScheduleResult,
+  prosecutorsList: ProsecutorProfile[] = []
 ): ProsecutorDirectoryEntry[] {
   const dirMap = new Map<string, ProsecutorDirectoryEntry>();
+  const canonicalizer = createCaseProsecutorCanonicalizer(cases, prosecutorsList);
 
   const ensureEntry = (rawName?: string): ProsecutorDirectoryEntry | null => {
-    const name = (rawName || '').trim();
-    if (!name) return null;
+    const trimmed = (rawName || '').trim();
+    if (!trimmed) return null;
+    const name = canonicalizer.resolveName(trimmed, trimmed);
     if (!dirMap.has(name)) {
       dirMap.set(name, {
         prosecutorName: name,
@@ -861,7 +867,8 @@ export function buildProsecutorDirectory(
   };
 
   cases.forEach((c) => {
-    const pName = (c.responsiblePerson || c.prosecutorName || '').trim() || 'ไม่ระบุอัยการเจ้าของสำนวน';
+    const rawName = (c.responsiblePerson || c.prosecutorName || '').trim();
+    const pName = canonicalizer.resolveName(rawName, 'ไม่ระบุอัยการเจ้าของสำนวน');
     const entry = ensureEntry(pName);
     if (!entry) return;
     entry.totalCasesInDb++;

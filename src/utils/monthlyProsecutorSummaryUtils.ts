@@ -1,9 +1,12 @@
-import { AppealCase } from '../types/appeal';
+import { AppealCase, ProsecutorProfile } from '../types/appeal';
 import { isCaseConfessed, isCaseDenied, isCaseRequisition } from './appointmentUtils';
 import { formatThaiMonth, getCurrentMonthString } from './dateUtils';
+import { createCaseProsecutorCanonicalizer } from './prosecutorUtils';
 
 export interface ProsecutorMonthlySummary {
   prosecutorName: string;
+  shortName?: string;         // ชื่อย่อในระบบ (ถ้ามี)
+  aliases?: string[];         // ชื่อ/ชื่อย่อเดิมในสำนวนที่ถูกรวมยอดเข้าด้วยกัน
   totalCases: number;
   confessedCases: number;     // จำเลยรับสารภาพ (สีเหลือง)
   deniedCases: number;        // จำเลยปฏิเสธ (สีส้ม)
@@ -57,21 +60,44 @@ export function getAvailableFilingMonths(cases: AppealCase[]): string[] {
  * - จำเลยปฏิเสธกี่สำนวน (สีส้ม)
  * - สำนวนมีเบิกฟ้องกี่สำนวน (สีเขียว)
  */
-export function getMonthlyProsecutorSummary(cases: AppealCase[], yearMonth: string): MonthFilingSummary {
+export function getMonthlyProsecutorSummary(
+  cases: AppealCase[],
+  yearMonth: string,
+  prosecutors: ProsecutorProfile[] = []
+): MonthFilingSummary {
   // กรองเฉพาะคดีที่ฟ้องในเดือนที่เลือก
   const casesInMonth = cases.filter((c) => c.filingDate && c.filingDate.startsWith(yearMonth));
 
+  // สร้างตัวรวมชื่อมาตรฐาน เพื่อรวมสำนวนที่ใช้ "อ.<ชื่อ>" และชื่อเต็มของอัยการคนเดียวกันเป็นแถวเดียว
+  const canonicalizer = createCaseProsecutorCanonicalizer(cases, prosecutors);
+
   // จัดกลุ่มตามอัยการเจ้าของสำนวน
-  const prosecutorMap = new Map<string, AppealCase[]>();
+  const prosecutorMap = new Map<
+    string,
+    { cases: AppealCase[]; aliases: Set<string>; shortName?: string }
+  >();
 
   casesInMonth.forEach((c) => {
-    const rawName = c.responsiblePerson || c.prosecutorName;
-    const name = rawName && rawName.trim() ? rawName.trim() : 'ไม่ระบุอัยการเจ้าของสำนวน';
-    
-    if (!prosecutorMap.has(name)) {
-      prosecutorMap.set(name, []);
+    const rawName = (c.responsiblePerson || c.prosecutorName || '').trim();
+    const canonicalName = canonicalizer.resolveName(rawName, 'ไม่ระบุอัยการเจ้าของสำนวน');
+    const matchedProfile = canonicalizer.resolveProfile(rawName);
+
+    let bucket = prosecutorMap.get(canonicalName);
+    if (!bucket) {
+      bucket = {
+        cases: [],
+        aliases: new Set<string>(),
+        shortName: matchedProfile?.shortName,
+      };
+      prosecutorMap.set(canonicalName, bucket);
+    } else if (!bucket.shortName && matchedProfile?.shortName) {
+      bucket.shortName = matchedProfile.shortName;
     }
-    prosecutorMap.get(name)!.push(c);
+
+    if (rawName && rawName !== '-' && rawName !== canonicalName) {
+      bucket.aliases.add(rawName);
+    }
+    bucket.cases.push(c);
   });
 
   let totalConfessed = 0;
@@ -81,7 +107,8 @@ export function getMonthlyProsecutorSummary(cases: AppealCase[], yearMonth: stri
 
   const prosecutorsSummary: ProsecutorMonthlySummary[] = [];
 
-  prosecutorMap.forEach((caseList, name) => {
+  prosecutorMap.forEach((bucket, name) => {
+    const caseList = bucket.cases;
     let pConfessed = 0;
     let pDenied = 0;
     let pRequisition = 0;
@@ -113,6 +140,8 @@ export function getMonthlyProsecutorSummary(cases: AppealCase[], yearMonth: stri
 
     prosecutorsSummary.push({
       prosecutorName: name,
+      shortName: bucket.shortName,
+      aliases: Array.from(bucket.aliases),
       totalCases: count,
       confessedCases: pConfessed,
       deniedCases: pDenied,

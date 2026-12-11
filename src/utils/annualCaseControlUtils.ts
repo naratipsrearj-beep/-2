@@ -1,4 +1,5 @@
-import { AppealCase } from '../types/appeal';
+import { AppealCase, ProsecutorProfile } from '../types/appeal';
+import { createCaseProsecutorCanonicalizer } from './prosecutorUtils';
 import {
   formatThaiDate,
   getAppealUrgency,
@@ -525,8 +526,10 @@ export function getAnnualCaseControlSummary(
   cases: AppealCase[],
   yearBE: number,
   mode: AnnualYearMode = 'calendar_be',
-  refDate: Date = new Date()
+  refDate: Date = new Date(),
+  prosecutorsList: ProsecutorProfile[] = []
 ): AnnualYearSummary {
+  const canonicalizer = createCaseProsecutorCanonicalizer(cases, prosecutorsList);
   const currentBE = getCurrentBuddhistYear(mode, refDate);
   const previousYearBE = yearBE - 1;
 
@@ -618,7 +621,10 @@ export function getAnnualCaseControlSummary(
     }
 
     // เติมลงอัยการเจ้าของสำนวน
-    const pName = (c.prosecutorName || c.responsiblePerson || '').trim() || 'ยังไม่ระบุชื่ออัยการ';
+    const pName = canonicalizer.resolveName(
+      c.responsiblePerson || c.prosecutorName,
+      'ยังไม่ระบุชื่ออัยการ'
+    );
     let pBucket = prosecutorMap.get(pName);
     if (!pBucket) {
       pBucket = {

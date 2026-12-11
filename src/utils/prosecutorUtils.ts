@@ -372,3 +372,72 @@ export function extractExistingProsecutorNames(
 
   return Array.from(candidates).sort((a, b) => a.localeCompare(b, 'th'));
 }
+
+/**
+ * สร้างตัวแปลงชื่ออัยการให้เป็นชื่อมาตรฐานเดียวกัน (Canonical) เพื่อไม่ให้ข้อมูลกระจัดกระจาย
+ * เมื่อบางสำนวนใช้ "อ.<ชื่อ>" (เช่น "อ.คัทรินทร์") และบางสำนวนใช้ชื่อเต็ม ("นางสาวคัทรินทร์ ทรัพย์อำนวยโชค")
+ */
+export function createCaseProsecutorCanonicalizer(
+  cases: AppealCase[],
+  prosecutors: ProsecutorProfile[] = []
+): {
+  resolveName: (rawName?: string, fallback?: string) => string;
+  resolveProfile: (rawName?: string) => ProsecutorProfile | null;
+} {
+  const seenFullLower = new Set(
+    prosecutors.map((p) => p.fullName.trim().toLowerCase())
+  );
+  const effectiveDirectory: ProsecutorProfile[] = [...prosecutors];
+
+  // เพิ่มชื่อ-สกุลเต็มที่พบในสำนวนเข้าในชุดเทียบสำรอง กรณียังไม่ได้บันทึกในรายชื่ออัยการกลาง
+  for (const c of cases) {
+    const candidates = [c.responsiblePerson, c.prosecutorName];
+    for (const raw of candidates) {
+      const clean = (raw || '').trim();
+      if (!clean || clean === '-' || clean.includes('/') || clean.includes('ไม่ระบุ')) {
+        continue;
+      }
+      if (hasProsecutorAbbrevPrefix(clean)) continue;
+      const tokens = getProsecutorNameTokens(clean);
+      if (tokens.words.length < 2) continue;
+      if (seenFullLower.has(clean.toLowerCase())) continue;
+
+      seenFullLower.add(clean.toLowerCase());
+      effectiveDirectory.push({
+        id: `virtual_${effectiveDirectory.length}`,
+        fullName: clean,
+        createdAt: '',
+        updatedAt: '',
+      });
+    }
+  }
+
+  const cache = new Map<string, { name: string; profile: ProsecutorProfile | null }>();
+
+  const lookup = (rawName?: string, fallback: string = 'ไม่ระบุอัยการเจ้าของสำนวน') => {
+    const clean = (rawName || '').trim();
+    if (!clean || clean === '-') {
+      return { name: fallback, profile: null };
+    }
+    const cacheKey = `${clean}__${fallback}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return cached;
+
+    const matched = resolveProsecutorFromText(clean, effectiveDirectory);
+    // กรณี matched เป็น virtual profile ให้ถือว่า profile จริงเป็น null ถ้าไม่มี shortName/id จริง
+    const realProfile =
+      matched && !matched.id.startsWith('virtual_')
+        ? matched
+        : null;
+    const canonicalName = matched ? matched.fullName : clean;
+    const entry = { name: canonicalName, profile: realProfile };
+    cache.set(cacheKey, entry);
+    return entry;
+  };
+
+  return {
+    resolveName: (rawName?: string, fallback: string = 'ไม่ระบุอัยการเจ้าของสำนวน') =>
+      lookup(rawName, fallback).name,
+    resolveProfile: (rawName?: string) => lookup(rawName).profile,
+  };
+}

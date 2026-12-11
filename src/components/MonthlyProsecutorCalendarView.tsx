@@ -16,7 +16,7 @@ import {
   Filter,
   X,
 } from 'lucide-react';
-import { AppealCase, MonthlyDutyRoster } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, ProsecutorProfile } from '../types/appeal';
 import { formatThaiDate, getTodayString } from '../utils/dateUtils';
 import {
   ProsecutorHearingAppointment,
@@ -31,6 +31,7 @@ import { CaseNoteHighlight } from './CaseNoteHighlight';
 interface MonthlyProsecutorCalendarViewProps {
   cases: AppealCase[];
   dutyRosters?: MonthlyDutyRoster[];
+  prosecutors?: ProsecutorProfile[];
   yearMonth: string;
   monthResult: MonthHearingScheduleResult;
   filteredAppointments: ProsecutorHearingAppointment[];
@@ -67,6 +68,7 @@ function shortenProsecutorName(name: string): string {
 export const MonthlyProsecutorCalendarView: React.FC<MonthlyProsecutorCalendarViewProps> = ({
   cases,
   dutyRosters = [],
+  prosecutors = [],
   yearMonth,
   monthResult,
   filteredAppointments,
@@ -108,8 +110,8 @@ export const MonthlyProsecutorCalendarView: React.FC<MonthlyProsecutorCalendarVi
 
   // ฐานข้อมูลอัยการเชื่อมโยงกับคลังสำนวนและตารางเวรชี้
   const prosecutorDirectory = useMemo<ProsecutorDirectoryEntry[]>(() => {
-    return buildProsecutorDirectory(cases, dutyRosters, monthResult);
-  }, [cases, dutyRosters, monthResult]);
+    return buildProsecutorDirectory(cases, dutyRosters, monthResult, prosecutors);
+  }, [cases, dutyRosters, monthResult, prosecutors]);
 
   const visibleProsecutors = useMemo(() => {
     return prosecutorDirectory.filter((p) => {

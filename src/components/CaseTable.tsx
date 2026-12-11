@@ -36,7 +36,8 @@ import {
   ChevronDown,
   FileDown
 } from 'lucide-react';
-import { AppealCase, CaseAppointment } from '../types/appeal';
+import { AppealCase, CaseAppointment, ProsecutorProfile } from '../types/appeal';
+import { createCaseProsecutorCanonicalizer } from '../utils/prosecutorUtils';
 import { formatThaiDate, getDaysRemaining, getAppealUrgency, isKunchartCase, isKunchartCompletedPendingNoAppealAlert, getSeveredFilingAlertInfo, hasCaseFilingAfterJudgmentAnomaly } from '../utils/dateUtils';
 import { useVoiceSearch, VoiceSearchResult } from '../hooks/useVoiceSearch';
 import {
@@ -196,6 +197,7 @@ interface CaseTableProps {
   onToast?: (message: string) => void;
   initialFilter?: string;
   externalSearchTerm?: string;
+  prosecutors?: ProsecutorProfile[];
 }
 
 export const CaseTable: React.FC<CaseTableProps> = ({
@@ -228,6 +230,7 @@ export const CaseTable: React.FC<CaseTableProps> = ({
   onToast,
   initialFilter = 'all',
   externalSearchTerm = '',
+  prosecutors = [],
 }) => {
   const [searchTerm, setSearchTerm] = useState(externalSearchTerm);
   const [statusFilter, setStatusFilter] = useState<string>(initialFilter);
@@ -242,6 +245,11 @@ export const CaseTable: React.FC<CaseTableProps> = ({
   const [selectedProsecutor, setSelectedProsecutor] = useState<string>('all');
   const [prosecutorActiveOnly, setProsecutorActiveOnly] = useState<boolean>(true);
 
+  const prosecutorCanonicalizer = React.useMemo(
+    () => createCaseProsecutorCanonicalizer(cases, prosecutors),
+    [cases, prosecutors]
+  );
+
   // สรุปรายชื่ออัยการทั้งหมด (ทั้งอัยการเจ้าของสำนวน, อัยการเวรชี้ และผู้รับเสนอเวรชี้) พร้อมจำนวนสำนวน
   const prosecutorList = React.useMemo(() => {
     const map = new Map<string, { name: string; activeCount: number; totalCount: number }>();
@@ -255,7 +263,7 @@ export const CaseTable: React.FC<CaseTableProps> = ({
         c.responsiblePerson !== 'รอกำหนด' &&
         c.responsiblePerson !== '-'
       ) {
-        candidates.add(c.responsiblePerson.trim());
+        candidates.add(prosecutorCanonicalizer.resolveName(c.responsiblePerson.trim(), c.responsiblePerson.trim()));
       }
       if (
         c.prosecutorName &&
@@ -264,14 +272,14 @@ export const CaseTable: React.FC<CaseTableProps> = ({
         c.prosecutorName !== 'รอกำหนด' &&
         c.prosecutorName !== '-'
       ) {
-        candidates.add(c.prosecutorName.trim());
+        candidates.add(prosecutorCanonicalizer.resolveName(c.prosecutorName.trim(), c.prosecutorName.trim()));
       }
       if (
         c.submittedToDutyOfficer &&
         c.submittedToDutyOfficer.trim() &&
         c.submittedToDutyOfficer !== '-'
       ) {
-        candidates.add(c.submittedToDutyOfficer.trim());
+        candidates.add(prosecutorCanonicalizer.resolveName(c.submittedToDutyOfficer.trim(), c.submittedToDutyOfficer.trim()));
       }
 
       const isActive = !c.isCompleted && !isCaseTemporarilyDischarged(c);
@@ -287,7 +295,7 @@ export const CaseTable: React.FC<CaseTableProps> = ({
     });
 
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'th'));
-  }, [cases]);
+  }, [cases, prosecutorCanonicalizer]);
 
   useEffect(() => {
     if (externalSearchTerm !== undefined) {
@@ -366,10 +374,16 @@ export const CaseTable: React.FC<CaseTableProps> = ({
         const resp = (c.responsiblePerson || '').trim();
         const duty = (c.prosecutorName || '').trim();
         const subDuty = (c.submittedToDutyOfficer || '').trim();
+        const resolvedResp = resp ? prosecutorCanonicalizer.resolveName(resp, resp) : '';
+        const resolvedDuty = duty ? prosecutorCanonicalizer.resolveName(duty, duty) : '';
+        const resolvedSubDuty = subDuty ? prosecutorCanonicalizer.resolveName(subDuty, subDuty) : '';
         const matchesProsecutor =
           resp === selectedProsecutor ||
           duty === selectedProsecutor ||
-          subDuty === selectedProsecutor;
+          subDuty === selectedProsecutor ||
+          resolvedResp === selectedProsecutor ||
+          resolvedDuty === selectedProsecutor ||
+          resolvedSubDuty === selectedProsecutor;
 
         if (!matchesProsecutor) return false;
 

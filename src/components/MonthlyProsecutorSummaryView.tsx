@@ -33,7 +33,7 @@ import {
   CalendarCheck,
   FileDown
 } from 'lucide-react';
-import { AppealCase, CourtAppointmentType, MonthlyDutyRoster } from '../types/appeal';
+import { AppealCase, CourtAppointmentType, MonthlyDutyRoster, ProsecutorProfile } from '../types/appeal';
 import { formatThaiDate, getTodayString, calculateAppealDeadline } from '../utils/dateUtils';
 import {
   getAvailableFilingMonths,
@@ -54,6 +54,7 @@ import { MonthlyProsecutorHearingScheduleView } from './MonthlyProsecutorHearing
 interface MonthlyProsecutorSummaryViewProps {
   cases: AppealCase[];
   dutyRosters?: MonthlyDutyRoster[];
+  prosecutors?: ProsecutorProfile[];
   initialYearMonth?: string;
   initialSubTab?: 'filing_summary' | 'hearing_schedule';
   canEdit?: boolean;
@@ -73,6 +74,7 @@ interface MonthlyProsecutorSummaryViewProps {
 export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryViewProps> = ({
   cases,
   dutyRosters = [],
+  prosecutors = [],
   initialYearMonth,
   initialSubTab = 'filing_summary',
   canEdit = false,
@@ -114,10 +116,10 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
   const [pleaModalNotes, setPleaModalNotes] = useState('');
   const [isSavingPlea, setIsSavingPlea] = useState(false);
 
-  // คำนวณสรุปข้อมูลประจำเดือน
+  // คำนวณสรุปข้อมูลประจำเดือน (รวมสำนวนที่ใช้ อ.<ชื่อ> และชื่อเต็มของอัยการท่านเดียวกันเป็นแถวเดียว)
   const summary = useMemo(() => {
-    return getMonthlyProsecutorSummary(cases, selectedMonth);
-  }, [cases, selectedMonth]);
+    return getMonthlyProsecutorSummary(cases, selectedMonth, prosecutors);
+  }, [cases, selectedMonth, prosecutors]);
 
   // ตัวเลือกเดือนถัดไป / ก่อนหน้า
   const currentIndex = availableMonths.indexOf(selectedMonth);
@@ -139,10 +141,13 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
   // กรองรายชื่ออัยการตามการค้นหาและตัวกรอง
   const filteredProsecutors = useMemo(() => {
     return summary.prosecutors.filter((p) => {
-      // ค้นหาตามชื่อ
+      // ค้นหาตามชื่อ, ชื่อย่อ หรือชื่อเดิมที่รวมยอด
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        if (!p.prosecutorName.toLowerCase().includes(q)) {
+        const q = searchQuery.toLowerCase().trim();
+        const matchFull = p.prosecutorName.toLowerCase().includes(q);
+        const matchShort = (p.shortName || '').toLowerCase().includes(q);
+        const matchAlias = (p.aliases || []).some((a) => a.toLowerCase().includes(q));
+        if (!matchFull && !matchShort && !matchAlias) {
           return false;
         }
       }
@@ -447,6 +452,7 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
         <MonthlyProsecutorHearingScheduleView
           cases={cases}
           dutyRosters={dutyRosters}
+          prosecutors={prosecutors}
           initialYearMonth={selectedMonth}
           canEdit={canEdit}
           canComplete={canComplete}
@@ -924,11 +930,23 @@ export const MonthlyProsecutorSummaryView: React.FC<MonthlyProsecutorSummaryView
                         <td className="py-3 px-4 font-semibold text-slate-900">
                           <div className="flex items-center gap-2">
                             <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-800 flex items-center justify-center font-bold text-xs shrink-0">
-                              {p.prosecutorName.charAt(0) || 'อ'}
+                              {p.shortName || p.prosecutorName.charAt(0) || 'อ'}
                             </div>
-                            <span className="text-slate-900 hover:text-indigo-600 transition">
-                              {p.prosecutorName}
-                            </span>
+                            <div className="min-w-0">
+                              <div className="text-slate-900 hover:text-indigo-600 transition flex items-center gap-1.5 flex-wrap">
+                                <span>{p.prosecutorName}</span>
+                                {p.shortName && (
+                                  <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                    ย่อ: {p.shortName}
+                                  </span>
+                                )}
+                              </div>
+                              {p.aliases && p.aliases.length > 0 && (
+                                <div className="text-[10.5px] font-normal text-slate-500 mt-0.5 truncate">
+                                  รวมยอดจาก: {p.aliases.join(', ')}
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </td>
 

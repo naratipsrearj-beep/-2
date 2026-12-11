@@ -21,7 +21,8 @@ import {
   AlertCircle,
   Building2,
 } from 'lucide-react';
-import { AppealCase } from '../types/appeal';
+import { AppealCase, ProsecutorProfile } from '../types/appeal';
+import { createCaseProsecutorCanonicalizer } from '../utils/prosecutorUtils';
 import { formatThaiMonth } from '../utils/dateUtils';
 import { GarudaEmblem } from './GarudaEmblem';
 import {
@@ -47,6 +48,7 @@ interface MonthlyPdfExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   cases: AppealCase[];
+  prosecutors?: ProsecutorProfile[];
   initialYearMonth?: string;
   initialProsecutor?: string;
   onToast?: (message: string) => void;
@@ -855,11 +857,16 @@ export const MonthlyPdfExportModal: React.FC<MonthlyPdfExportModalProps> = ({
   isOpen,
   onClose,
   cases,
+  prosecutors = [],
   initialYearMonth,
   initialProsecutor,
   onToast,
 }) => {
   const availableMonths = useMemo(() => getAvailableReportMonths(cases), [cases]);
+  const prosecutorCanonicalizer = useMemo(
+    () => createCaseProsecutorCanonicalizer(cases, prosecutors),
+    [cases, prosecutors]
+  );
 
   const [config, setConfig] = useState<MonthlyPdfConfig>(() => {
     const saved = loadSavedMonthlyPdfMeta();
@@ -868,7 +875,9 @@ export const MonthlyPdfExportModal: React.FC<MonthlyPdfExportModalProps> = ({
         initialYearMonth && availableMonths.includes(initialYearMonth)
           ? initialYearMonth
           : availableMonths[0] || '2026-11',
-      prosecutorFilter: initialProsecutor || 'all',
+      prosecutorFilter: initialProsecutor
+        ? prosecutorCanonicalizer.resolveName(initialProsecutor, initialProsecutor)
+        : 'all',
       statusFilter: 'all',
       sortBy: 'filing_date_asc',
       reportMode: 'complete',
@@ -897,9 +906,11 @@ export const MonthlyPdfExportModal: React.FC<MonthlyPdfExportModalProps> = ({
         initialYearMonth && availableMonths.includes(initialYearMonth)
           ? initialYearMonth
           : prev.yearMonth || availableMonths[0] || '2026-11',
-      prosecutorFilter: initialProsecutor || 'all',
+      prosecutorFilter: initialProsecutor
+        ? prosecutorCanonicalizer.resolveName(initialProsecutor, initialProsecutor)
+        : 'all',
     }));
-  }, [isOpen, initialYearMonth, initialProsecutor, availableMonths]);
+  }, [isOpen, initialYearMonth, initialProsecutor, availableMonths, prosecutorCanonicalizer]);
 
   // Persist office & signer details for future months
   useEffect(() => {
@@ -961,16 +972,21 @@ export const MonthlyPdfExportModal: React.FC<MonthlyPdfExportModalProps> = ({
 
   const reportData = useMemo(
     () =>
-      buildMonthlyPdfReportData(cases, {
-        yearMonth: config.yearMonth,
-        prosecutorFilter: config.prosecutorFilter,
-        statusFilter: config.statusFilter,
-        sortBy: config.sortBy,
-        orientation: config.orientation,
-        showJudgmentColumn: config.showJudgmentColumn,
-      }),
+      buildMonthlyPdfReportData(
+        cases,
+        {
+          yearMonth: config.yearMonth,
+          prosecutorFilter: config.prosecutorFilter,
+          statusFilter: config.statusFilter,
+          sortBy: config.sortBy,
+          orientation: config.orientation,
+          showJudgmentColumn: config.showJudgmentColumn,
+        },
+        prosecutors
+      ),
     [
       cases,
+      prosecutors,
       config.yearMonth,
       config.prosecutorFilter,
       config.statusFilter,
