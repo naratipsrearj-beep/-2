@@ -196,6 +196,33 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "fullName", "createdAt", "updatedAt"]
+    },
+    "legal_officer": {
+      "title": "LegalOfficerProfile",
+      "description": "รายชื่อนิติกรในระบบ พร้อมชื่อย่อสำหรับเลือกหรือพิมพ์ย่ออัตโนมัติในฟอร์มคำร้องต่างๆ",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "shortName": { "type": "string", "maxLength": 40 },
+        "position": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "fullName", "createdAt", "updatedAt"]
+    },
+    "daily_filing_target": {
+      "title": "DailyFilingTarget",
+      "description": "ปริมาณสำนวนคดีเป้าหมายที่ยื่นฟ้องในแต่ละวัน สำหรับตรวจสอบและแจ้งเตือนเมื่อยังกรอกข้อมูลสำนวนไม่ครบ",
+      "type": "object",
+      "properties": {
+        "filingDate": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "expectedCount": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 140 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["filingDate", "expectedCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -234,6 +261,14 @@
     "/prosecutors/{prosecutorId}": {
       "schema": "prosecutor",
       "description": "รายชื่อพนักงานอัยการในระบบและชื่อย่อสำหรับเลือกกรอกฟอร์มคำร้องต่างๆ และสำนวนคดี"
+    },
+    "/legal_officers/{legalOfficerId}": {
+      "schema": "legal_officer",
+      "description": "รายชื่อนิติกรในระบบและชื่อย่อสำหรับเลือกกรอกตัวแปร {นิติกร} ในฟอร์มคำร้องต่างๆ"
+    },
+    "/daily_filing_targets/{filingDate}": {
+      "schema": "daily_filing_target",
+      "description": "ปริมาณสำนวนที่ยื่นฟ้องในแต่ละวัน สำหรับแจ้งเตือนเมื่อกรอกสำนวนในวันนั้นไม่ครบ"
     }
   }
 }

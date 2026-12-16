@@ -37,13 +37,15 @@ interface ProsecutorSmartInputProps {
   onOpenDirectoryManager?: () => void;
   compactTabs?: boolean;
   maxTabsShown?: number;
+  roleLabel?: string;
+  accentTone?: 'indigo' | 'teal';
 }
 
 export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
   value,
   onChange,
   prosecutors,
-  placeholder = 'พิมพ์ชื่ออัยการ หรือพิมพ์ชื่อย่อ เพื่อเลือกอัตโนมัติ...',
+  placeholder,
   required = false,
   disabled = false,
   readOnly = false,
@@ -55,7 +57,12 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
   onOpenDirectoryManager,
   compactTabs = false,
   maxTabsShown = 18,
+  roleLabel = 'อัยการ',
+  accentTone = 'indigo',
 }) => {
+  const effectivePlaceholder =
+    placeholder || `พิมพ์ชื่อ${roleLabel} หรือพิมพ์ชื่อย่อ เพื่อเลือกอัตโนมัติ...`;
+  const isTeal = accentTone === 'teal';
   const [isFocused, setIsFocused] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [autoSelectedNotice, setAutoSelectedNotice] = useState<{
@@ -245,7 +252,7 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
           disabled={disabled}
           readOnly={readOnly}
           value={value}
-          placeholder={placeholder}
+          placeholder={effectivePlaceholder}
           onChange={handleInputChange}
           onFocus={() => !readOnly && !disabled && setIsFocused(true)}
           onKeyDown={handleKeyDown}
@@ -277,7 +284,13 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                   >
                     <div className="min-w-0 flex items-center gap-2">
                       {m.prosecutor.shortName && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px] shrink-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] shrink-0 ${
+                            isTeal
+                              ? 'bg-teal-100 text-teal-800'
+                              : 'bg-indigo-100 text-indigo-800'
+                          }`}
+                        >
                           {m.prosecutor.shortName}
                         </span>
                       )}
@@ -320,20 +333,36 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
         )}
       </div>
 
-      {/* 1-click notice when current text like "อ.นพกช" uniquely matches a prosecutor */}
+      {/* 1-click notice when current text uniquely matches a person in directory */}
       {!autoSelectedNotice && resolvedFromExistingText && !readOnly && !disabled && (
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900">
+        <div
+          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
+            isTeal
+              ? 'bg-teal-50 border-teal-200 text-teal-900'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+          }`}
+        >
           <span className="flex items-center gap-1.5 truncate">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <Sparkles
+              className={`w-3.5 h-3.5 shrink-0 ${
+                isTeal ? 'text-teal-600' : 'text-indigo-600'
+              }`}
+            />
             <span className="truncate">
-              สังเกตจาก <strong>"{trimmedVal}"</strong> ตรงกับอัยการเจ้าของสำนวน:{' '}
-              <strong className="text-indigo-950">{resolvedFromExistingText.fullName}</strong>
+              สังเกตจาก <strong>"{trimmedVal}"</strong> ตรงกับ{roleLabel}:{' '}
+              <strong className={isTeal ? 'text-teal-950' : 'text-indigo-950'}>
+                {resolvedFromExistingText.fullName}
+              </strong>
             </span>
           </span>
           <button
             type="button"
             onClick={() => selectProsecutor(resolvedFromExistingText, trimmedVal, value)}
-            className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-bold cursor-pointer shrink-0 transition"
+            className={`px-2 py-0.5 rounded text-white text-[10.5px] font-bold cursor-pointer shrink-0 transition ${
+              isTeal
+                ? 'bg-teal-600 hover:bg-teal-700'
+                : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
           >
             ใช้ชื่อเต็มนี้
           </button>
@@ -410,10 +439,16 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                   key={p.id}
                   className={`inline-flex items-center rounded-md border transition ${
                     isSelected
-                      ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                      ? isTeal
+                        ? 'bg-teal-600 text-white border-teal-700 shadow-2xs'
+                        : 'bg-blue-600 text-white border-blue-700 shadow-2xs'
                       : isResolvedCandidate
-                        ? 'bg-indigo-50 text-indigo-950 border-indigo-500 ring-1 ring-indigo-300 shadow-2xs'
-                        : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border-slate-200 hover:border-blue-300'
+                        ? isTeal
+                          ? 'bg-teal-50 text-teal-950 border-teal-500 ring-1 ring-teal-300 shadow-2xs'
+                          : 'bg-indigo-50 text-indigo-950 border-indigo-500 ring-1 ring-indigo-300 shadow-2xs'
+                        : isTeal
+                          ? 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200 hover:border-teal-300'
+                          : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border-slate-200 hover:border-blue-300'
                   }`}
                 >
                   <button
@@ -434,7 +469,9 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                         className={`px-1 rounded text-[9.5px] font-bold ${
                           isSelected
                             ? 'bg-white/20 text-white'
-                            : 'bg-indigo-100 text-indigo-800'
+                            : isTeal
+                              ? 'bg-teal-100 text-teal-800'
+                              : 'bg-indigo-100 text-indigo-800'
                         }`}
                       >
                         {p.shortName}
@@ -452,10 +489,10 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                       }}
                       className={`pr-1.5 pl-0.5 py-0.5 cursor-pointer rounded-r-md transition ${
                         isSelected
-                          ? 'text-blue-100 hover:text-white'
+                          ? 'text-white/80 hover:text-white'
                           : 'text-slate-400 hover:text-rose-600'
                       }`}
-                      title={`ลบชื่ออัยการ "${p.fullName}" ออกจากระบบ`}
+                      title={`ลบชื่อ${roleLabel} "${p.fullName}" ออกจากระบบ`}
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -484,11 +521,15 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                     setNewShortName(suggestShortNameFromFullName(trimmedVal));
                   }
                 }}
-                className="px-2 py-0.5 rounded-md border border-dashed border-blue-300 bg-blue-50/70 hover:bg-blue-100 text-blue-700 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                title="เพิ่มชื่ออัยการและชื่อย่อเข้าในระบบทันที"
+                className={`px-2 py-0.5 rounded-md border border-dashed text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  isTeal
+                    ? 'border-teal-300 bg-teal-50/70 hover:bg-teal-100 text-teal-700'
+                    : 'border-blue-300 bg-blue-50/70 hover:bg-blue-100 text-blue-700'
+                }`}
+                title={`เพิ่มชื่อ${roleLabel}และชื่อย่อเข้าในระบบทันที`}
               >
                 <Plus className="w-3 h-3" />
-                <span>เพิ่มชื่ออัยการ</span>
+                <span>เพิ่มชื่อ{roleLabel}</span>
               </button>
             )}
 
@@ -497,9 +538,9 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                 type="button"
                 onClick={onOpenDirectoryManager}
                 className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                title="เปิดหน้าต่างจัดการรายชื่ออัยการในระบบ (เพิ่ม / แก้ไข / ลบ)"
+                title={`เปิดหน้าต่างจัดการรายชื่อ${roleLabel}ในระบบ (เพิ่ม / แก้ไข / ลบ)`}
               >
-                <Users className="w-3 h-3 text-indigo-600" />
+                <Users className={`w-3 h-3 ${isTeal ? 'text-teal-600' : 'text-indigo-600'}`} />
                 <span>จัดการรายชื่อ ({prosecutors.length})</span>
               </button>
             )}
@@ -507,17 +548,27 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
 
           {prosecutors.length === 0 && !showInlineAdd && (
             <div className="text-[10.5px] text-slate-500">
-              ยังไม่มีรายชื่ออัยการในระบบ — กด <strong>+ เพิ่มชื่ออัยการ</strong> เพื่อบันทึกไว้เป็นแท็บตัวเลือกและพิมพ์ชื่อย่อเลือกอัตโนมัติ
+              ยังไม่มีรายชื่อ{roleLabel}ในระบบ — กด <strong>+ เพิ่มชื่อ{roleLabel}</strong> เพื่อบันทึกไว้เป็นแท็บตัวเลือกและพิมพ์ชื่อย่อเลือกอัตโนมัติ
             </div>
           )}
 
-          {/* Inline quick add prosecutor bar */}
+          {/* Inline quick add bar */}
           {showInlineAdd && canManageProsecutors && onQuickAddProsecutor && (
-            <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-bold text-blue-900">
+            <div
+              className={`p-2.5 rounded-xl border space-y-2 ${
+                isTeal
+                  ? 'bg-teal-50/70 border-teal-200'
+                  : 'bg-blue-50/70 border-blue-200'
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between text-[11px] font-bold ${
+                  isTeal ? 'text-teal-900' : 'text-blue-900'
+                }`}
+              >
                 <span className="flex items-center gap-1">
-                  <UserPlus className="w-3.5 h-3.5 text-blue-600" />
-                  <span>เพิ่มชื่ออัยการเข้าในระบบ</span>
+                  <UserPlus className={`w-3.5 h-3.5 ${isTeal ? 'text-teal-600' : 'text-blue-600'}`} />
+                  <span>เพิ่มชื่อ{roleLabel}เข้าในระบบ</span>
                 </span>
                 <button
                   type="button"
@@ -534,9 +585,6 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                   onChange={(e) => {
                     const v = e.target.value;
                     setNewFullName(v);
-                    if (!newShortName) {
-                      // ไม่ทับถ้าผู้ใช้พิมพ์ชื่อย่อเองแล้ว
-                    }
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -544,8 +592,16 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                       handleSaveInlineNew();
                     }
                   }}
-                  placeholder="ชื่อ-สกุลเต็ม เช่น นายธนพล บุญเจริญ"
-                  className="sm:col-span-6 px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                  placeholder={
+                    isTeal
+                      ? 'ชื่อ-สกุลเต็ม เช่น นายสมชาย ใจดี'
+                      : 'ชื่อ-สกุลเต็ม เช่น นายธนพล บุญเจริญ'
+                  }
+                  className={`sm:col-span-6 px-2.5 py-1.5 text-xs border rounded-lg bg-white focus:outline-hidden focus:ring-2 ${
+                    isTeal
+                      ? 'border-teal-200 focus:ring-teal-500/30'
+                      : 'border-blue-200 focus:ring-blue-500/30'
+                  }`}
                 />
                 <input
                   type="text"
@@ -557,14 +613,22 @@ export const ProsecutorSmartInput: React.FC<ProsecutorSmartInputProps> = ({
                       handleSaveInlineNew();
                     }
                   }}
-                  placeholder="ชื่อย่อ เช่น ธพ, กช"
-                  className="sm:col-span-3 px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                  placeholder="ชื่อย่อ เช่น ธพ, สช"
+                  className={`sm:col-span-3 px-2.5 py-1.5 text-xs border rounded-lg bg-white focus:outline-hidden focus:ring-2 ${
+                    isTeal
+                      ? 'border-teal-200 focus:ring-teal-500/30'
+                      : 'border-blue-200 focus:ring-blue-500/30'
+                  }`}
                 />
                 <button
                   type="button"
                   disabled={!newFullName.trim() || isSavingNew}
                   onClick={handleSaveInlineNew}
-                  className="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className={`sm:col-span-3 px-2.5 py-1.5 rounded-lg text-white text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                    isTeal
+                      ? 'bg-teal-600 hover:bg-teal-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
                 >
                   {isSavingNew ? 'กำลังบันทึก...' : 'บันทึกและเลือก'}
                 </button>

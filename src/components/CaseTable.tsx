@@ -61,6 +61,7 @@ import { formatJudgmentForClipboard, copyTextToClipboard } from '../utils/copyCa
 import { getCaseCardStyle } from './DailyFilingByDateView';
 import { LinkedCasesModal } from './LinkedCasesModal';
 import { buildLinkedCasesMap, caseMatchesWithLinkedSearch, baseCaseMatcher } from '../utils/linkedCaseUtils';
+import { getSeveredFirstCaseAppealInfo, getSeveredFirstCasesUnderAppealControl } from '../utils/severedAppealUtils';
 import { CaseNoteHighlight } from './CaseNoteHighlight';
 
 export interface CaseStatusBadgeProps {
@@ -354,6 +355,9 @@ export const CaseTable: React.FC<CaseTableProps> = ({
           Boolean(c.hasPendingSeveredFiling)
         );
       }
+      if (statusFilter === 'severed_first_appeal') {
+        return Boolean(getSeveredFirstCaseAppealInfo(c, cases, new Date(), prebuiltLinkedMap));
+      }
       if (statusFilter === 'temporarily_discharged') {
         return isCaseTemporarilyDischarged(c);
       }
@@ -566,6 +570,48 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                   {pendingSeveredAlertCount > 0 && (
                     <span className="bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full animate-pulse" title="ครบกำหนดเตือนแยกฟ้อง 7 วัน">
                       เตือน 7 วัน ({pendingSeveredAlertCount})
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+            {(() => {
+              const severedFirstAppealItems = getSeveredFirstCasesUnderAppealControl(
+                cases,
+                new Date(),
+                prebuiltLinkedMap
+              );
+              if (severedFirstAppealItems.length === 0) return null;
+              const urgentFirstCount = severedFirstAppealItems.filter(
+                (i) =>
+                  i.riskLevel === 'overdue' ||
+                  i.riskLevel === 'critical' ||
+                  i.riskLevel === 'missing_judgment'
+              ).length;
+
+              return (
+                <button
+                  onClick={() => setStatusFilter('severed_first_appeal')}
+                  className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
+                    statusFilter === 'severed_first_appeal'
+                      ? 'bg-amber-700 text-white font-bold shadow-xs'
+                      : 'text-amber-900 bg-amber-50/70 hover:bg-amber-100 border border-amber-200'
+                  }`}
+                  title="คดีแยกฟ้องที่สำนวนแรก (จำเลยรับสารภาพ) ยังอยู่ระหว่างคุมอุทธรณ์"
+                >
+                  <span>⚖️ แยกฟ้อง (สำนวนแรกคุมอุทธรณ์)</span>
+                  <span
+                    className={`text-[11px] px-1.5 py-0.2 rounded-full ${
+                      statusFilter === 'severed_first_appeal'
+                        ? 'bg-amber-900 text-white'
+                        : 'bg-amber-200 text-amber-950 font-bold'
+                    }`}
+                  >
+                    {severedFirstAppealItems.length}
+                  </span>
+                  {urgentFirstCount > 0 && (
+                    <span className="bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full animate-pulse">
+                      ด่วน {urgentFirstCount}
                     </span>
                   )}
                 </button>
@@ -1019,24 +1065,40 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                             <span>จำเลยร่วม/บางคนปฏิเสธ</span>
                           </span>
                         )}
-                        {caseItem.hasPendingSeveredFiling && (() => {
+                        {(caseItem.hasPendingSeveredFiling || caseItem.isSeveredFilingCompleted) && (() => {
                           const alertInfo = getSeveredFilingAlertInfo(caseItem);
+                          const splitDone = Boolean(caseItem.isSeveredFilingCompleted || caseItem.severedNewBlackCaseNo);
                           return (
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded shadow-2xs border flex items-center gap-0.5 ${
-                                caseItem.isSeveredFilingCompleted
-                                  ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                                  : alertInfo.status === 'overdue'
-                                  ? 'bg-rose-100 text-rose-900 border-rose-400 animate-pulse'
-                                  : alertInfo.status === 'due_today'
-                                  ? 'bg-amber-100 text-amber-950 border-amber-300 font-extrabold animate-pulse'
-                                  : 'bg-purple-100 text-purple-900 border-purple-300'
-                              }`}
-                              title={`กำหนดแยกฟ้อง (ภายใน ${caseItem.severedFilingDaysLimit || 7} วัน): ${formatThaiDate(alertInfo.deadlineDate)}`}
-                            >
-                              <span>✂️</span>
-                              <span>{caseItem.isSeveredFilingCompleted ? 'ยื่นแยกฟ้องแล้ว' : alertInfo.alertBadgeText}</span>
-                            </span>
+                            <>
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded shadow-2xs border flex items-center gap-0.5 ${
+                                  splitDone
+                                    ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                    : alertInfo.status === 'overdue'
+                                    ? 'bg-rose-100 text-rose-900 border-rose-400 animate-pulse'
+                                    : alertInfo.status === 'due_today'
+                                    ? 'bg-amber-100 text-amber-950 border-amber-300 font-extrabold animate-pulse'
+                                    : 'bg-purple-100 text-purple-900 border-purple-300'
+                                }`}
+                                title={`สถานะแยกฟ้องจำเลยปฏิเสธ (แยกจากสำนวนแรก): ${splitDone ? 'แยกฟ้องเสร็จแล้ว' : formatThaiDate(alertInfo.deadlineDate)}`}
+                              >
+                                <span>✂️</span>
+                                <span>{splitDone ? 'แยกฟ้องเสร็จแล้ว' : alertInfo.alertBadgeText}</span>
+                              </span>
+                              {!caseItem.isSeveredCase && (
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded shadow-2xs border flex items-center gap-0.5 ${
+                                    caseItem.isCompleted
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-amber-100 text-amber-950 border-amber-400'
+                                  }`}
+                                  title="สถานะการคุมอุทธรณ์ของสำนวนแรก (จำเลยที่รับสารภาพ) — แยกขาดจากสถานะแยกฟ้องเสร็จ"
+                                >
+                                  <span>{caseItem.isCompleted ? '✅' : '⚖️'}</span>
+                                  <span>{caseItem.isCompleted ? 'สำนวนแรก: เสร็จสิ้น' : 'สำนวนแรก: ยังคุมอุทธรณ์'}</span>
+                                </span>
+                              )}
+                            </>
                           );
                         })()}
                         {(() => {

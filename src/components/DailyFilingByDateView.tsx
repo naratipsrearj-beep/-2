@@ -43,7 +43,8 @@ import {
   Send,
   Keyboard
 } from 'lucide-react';
-import { AppealCase, MonthlyDutyRoster, SheetConfig } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, SheetConfig, DailyFilingTarget } from '../types/appeal';
+import { getDailyFilingProgress, isValidFilingDateStr } from '../utils/dailyFilingTargetUtils';
 import {
   formatThaiDate,
   getAppealUrgency,
@@ -338,6 +339,8 @@ interface DailyFilingByDateViewProps {
   onMarkSeveredCompleted?: (caseItem: AppealCase, newBlackNo?: string) => void;
   onCreateSeveredCase?: (parentCase: AppealCase) => void;
   onToggleTemporaryDischarge?: (caseItem: AppealCase, isDischarged: boolean, recapturedDate?: string) => void;
+  dailyFilingTargets?: DailyFilingTarget[];
+  onSaveDailyFilingTarget?: (filingDate: string, expectedCount: number | null) => Promise<void> | void;
 }
 
 export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
@@ -374,6 +377,8 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
   onMarkSeveredCompleted,
   onCreateSeveredCase,
   onToggleTemporaryDischarge,
+  dailyFilingTargets = [],
+  onSaveDailyFilingTarget,
 }) => {
   // วันที่เลือกเริ่มต้น
   const todayStr = getTodayString();
@@ -386,8 +391,20 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
   // Highlighted case when jumping from search ("ดูในวันที่ฟ้อง")
   const [highlightedCaseId, setHighlightedCaseId] = useState<string | null>(null);
 
+  // Inline daily filing target editor state for selectedDate
+  const [isEditingDailyTarget, setIsEditingDailyTarget] = useState<boolean>(false);
+  const [dailyTargetDraft, setDailyTargetDraft] = useState<string>('');
+  const [isSavingDailyTarget, setIsSavingDailyTarget] = useState<boolean>(false);
+
   // Convenience boolean for backward-compatible active/incomplete checks
   const filterOnlyActive = completionFilter === 'incomplete';
+
+  useEffect(() => {
+    if (initialSelectedDate && isValidFilingDateStr(initialSelectedDate)) {
+      setSelectedDate(initialSelectedDate);
+      setViewMode('single_date');
+    }
+  }, [initialSelectedDate]);
 
   // Sync external search query (เช่น จากแถบค้นหาด้วยเสียงด้านบน หรือปุ่มคลิกจากแท็บอื่น)
   useEffect(() => {
@@ -618,10 +635,42 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
     return groups;
   }, [cases]);
 
-  // Distinct filing dates sorted descending
+  // Distinct filing dates sorted descending (including dates with set daily filing targets)
   const distinctFilingDates = useMemo(() => {
-    return Object.keys(groupedByFilingDate).sort((a, b) => b.localeCompare(a));
-  }, [groupedByFilingDate]);
+    const dateSet = new Set<string>(Object.keys(groupedByFilingDate));
+    dailyFilingTargets.forEach((t) => {
+      if (t.filingDate && Number(t.expectedCount) > 0) {
+        dateSet.add(t.filingDate);
+      }
+    });
+    return Array.from(dateSet).sort((a, b) => b.localeCompare(a));
+  }, [groupedByFilingDate, dailyFilingTargets]);
+
+  const selectedDateTargetProgress = useMemo(
+    () => getDailyFilingProgress(selectedDate, cases, dailyFilingTargets),
+    [selectedDate, cases, dailyFilingTargets]
+  );
+
+  useEffect(() => {
+    setIsEditingDailyTarget(false);
+    setDailyTargetDraft(
+      selectedDateTargetProgress.expectedCount ? String(selectedDateTargetProgress.expectedCount) : ''
+    );
+  }, [selectedDate, selectedDateTargetProgress.expectedCount]);
+
+  const handleSaveSelectedDateTarget = async () => {
+    if (!onSaveDailyFilingTarget || !isValidFilingDateStr(selectedDate)) return;
+    const trimmed = dailyTargetDraft.trim();
+    const parsed = trimmed === '' ? null : Math.floor(Number(trimmed));
+    const nextCount = parsed !== null && Number.isFinite(parsed) && parsed > 0 ? Math.min(500, parsed) : null;
+    setIsSavingDailyTarget(true);
+    try {
+      await onSaveDailyFilingTarget(selectedDate, nextCount);
+      setIsEditingDailyTarget(false);
+    } finally {
+      setIsSavingDailyTarget(false);
+    }
+  };
 
   // Distinct filing dates filtered by search and completion status
   const filteredDistinctFilingDates = useMemo(() => {
@@ -1512,6 +1561,7 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
               const casesInDate = groupedByFilingDate[d] || [];
               const count = casesInDate.length;
               const incompleteCount = casesInDate.filter((c) => !c.isCompleted).length;
+              const dateTargetProgress = getDailyFilingProgress(d, cases, dailyFilingTargets);
               const isSelected = selectedDate === d;
               return (
                 <button
@@ -1524,17 +1574,43 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                   className={`text-[11px] px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 cursor-pointer ${
                     isSelected
                       ? 'bg-indigo-600 text-white border-indigo-600 font-semibold shadow-2xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
+                      : dateTargetProgress.isIncomplete
+                        ? 'bg-amber-50 text-amber-950 border-amber-400 hover:bg-amber-100'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
                   }`}
                 >
                   <span>{formatThaiDate(d, { short: true })}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                      isSelected ? 'bg-indigo-800 text-white' : 'bg-slate-200 text-slate-700'
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                      isSelected
+                        ? 'bg-indigo-800 text-white'
+                        : dateTargetProgress.isIncomplete
+                          ? 'bg-amber-200 text-amber-950 font-bold'
+                          : 'bg-slate-200 text-slate-700'
                     }`}
+                    title={
+                      dateTargetProgress.isTargetSet
+                        ? `กรอกแล้ว ${count} จากยอด ${dateTargetProgress.expectedCount} สำนวน`
+                        : undefined
+                    }
                   >
-                    {count} คดี
+                    {dateTargetProgress.isTargetSet
+                      ? `${count}/${dateTargetProgress.expectedCount} คดี`
+                      : `${count} คดี`}
                   </span>
+                  {dateTargetProgress.isIncomplete && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold flex items-center gap-0.5 ${
+                        isSelected
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-rose-100 text-rose-800 border border-rose-300'
+                      }`}
+                      title={`ยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ (ขาดอีก ${dateTargetProgress.remainingCount} สำนวน)`}
+                    >
+                      <AlertTriangle className="w-2.5 h-2.5" />
+                      <span>ขาด {dateTargetProgress.remainingCount}</span>
+                    </span>
+                  )}
                   {incompleteCount > 0 && (
                     <span
                       className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold flex items-center gap-0.5 ${
@@ -1603,11 +1679,87 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                   <div>
                     <span className="text-xs text-indigo-200 block">จำนวนคดีที่ฟ้องในวันที่นี้</span>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-3xl sm:text-4xl font-extrabold font-['Prompt'] text-amber-300 tracking-tight">
+                      <span className="text-3xl sm:text-4xl font-extrabold font-['Prompt'] text-amber-300 tracking-tight tabular-nums">
                         {statsForSelectedDate.total}
                       </span>
-                      <span className="text-sm font-semibold text-slate-200">สำนวนคดี</span>
+                      {selectedDateTargetProgress.isTargetSet ? (
+                        <span className="text-sm font-bold text-indigo-100 tabular-nums">
+                          / {selectedDateTargetProgress.expectedCount} สำนวน
+                        </span>
+                      ) : (
+                        <span className="text-sm font-semibold text-slate-200">สำนวนคดี</span>
+                      )}
                     </div>
+                    {/* ปุ่มตั้ง/แก้ไขปริมาณสำนวนที่ฟ้องในวันนั้น */}
+                    {canEdit && onSaveDailyFilingTarget && isValidFilingDateStr(selectedDate) && (
+                      <div className="mt-1.5">
+                        {isEditingDailyTarget ? (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <input
+                              type="number"
+                              min={1}
+                              max={500}
+                              inputMode="numeric"
+                              placeholder="จำนวนฟ้องวันนั้น"
+                              value={dailyTargetDraft}
+                              onChange={(e) => setDailyTargetDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSaveSelectedDateTarget();
+                                } else if (e.key === 'Escape') {
+                                  setIsEditingDailyTarget(false);
+                                }
+                              }}
+                              className="w-24 text-xs px-2 py-1 rounded-lg bg-slate-900/90 border border-amber-400 text-white font-bold tabular-nums focus:outline-hidden focus:ring-2 focus:ring-amber-400"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              disabled={isSavingDailyTarget}
+                              onClick={() => void handleSaveSelectedDateTarget()}
+                              className="px-2 py-1 text-[11px] font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg cursor-pointer transition"
+                            >
+                              {isSavingDailyTarget ? '...' : 'บันทึก'}
+                            </button>
+                            {selectedDateTargetProgress.isTargetSet && (
+                              <button
+                                type="button"
+                                disabled={isSavingDailyTarget}
+                                onClick={() => {
+                                  setDailyTargetDraft('');
+                                  void onSaveDailyFilingTarget(selectedDate, null);
+                                  setIsEditingDailyTarget(false);
+                                }}
+                                className="px-2 py-1 text-[10px] text-rose-300 hover:text-rose-200 hover:bg-white/10 rounded-lg cursor-pointer transition"
+                              >
+                                ล้างยอด
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingDailyTarget(false)}
+                              className="px-1.5 py-1 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingDailyTarget(true)}
+                            className="text-[11px] text-amber-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 px-2 py-0.5 rounded-lg inline-flex items-center gap-1 transition cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3 text-amber-300" />
+                            <span>
+                              {selectedDateTargetProgress.isTargetSet
+                                ? `แก้ยอดฟ้องวันนั้น (ตั้งไว้ ${selectedDateTargetProgress.expectedCount})`
+                                : 'ระบุปริมาณสำนวนที่ฟ้องวันนั้น'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1649,6 +1801,62 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* แถบเตือนเมื่อยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ (หรือป้ายครบแล้ว) */}
+            {selectedDateTargetProgress.isTargetSet && (
+              <div
+                className={`relative z-10 mt-4 rounded-xl px-4 py-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  selectedDateTargetProgress.isIncomplete
+                    ? 'bg-amber-500/20 border-amber-400/70 text-amber-50'
+                    : selectedDateTargetProgress.isComplete
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-50'
+                      : 'bg-sky-500/20 border-sky-400/60 text-sky-50'
+                }`}
+              >
+                <div className="flex items-start sm:items-center gap-2.5">
+                  {selectedDateTargetProgress.isIncomplete ? (
+                    <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 sm:mt-0 animate-bounce" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0 mt-0.5 sm:mt-0" />
+                  )}
+                  <div className="text-xs leading-relaxed">
+                    {selectedDateTargetProgress.isIncomplete ? (
+                      <>
+                        <div className="font-bold text-amber-200 text-sm font-['Prompt']">
+                          ⚠️ ยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ
+                        </div>
+                        <div className="text-amber-100 tabular-nums">
+                          กรอกข้อมูลแล้ว{' '}
+                          <strong className="text-white">{selectedDateTargetProgress.actualCount}</strong> จากยอดฟ้อง{' '}
+                          <strong className="text-white">{selectedDateTargetProgress.expectedCount}</strong> สำนวน (ยังขาดอีก{' '}
+                          <strong className="text-rose-300">{selectedDateTargetProgress.remainingCount}</strong> สำนวน)
+                        </div>
+                      </>
+                    ) : selectedDateTargetProgress.isComplete ? (
+                      <div className="font-bold text-emerald-200 tabular-nums">
+                        ✅ กรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นครบแล้ว ({selectedDateTargetProgress.actualCount}/
+                        {selectedDateTargetProgress.expectedCount} สำนวน)
+                      </div>
+                    ) : (
+                      <div className="font-semibold text-sky-100 tabular-nums">
+                        ℹ️ ปัจจุบันกรอกไว้ {selectedDateTargetProgress.actualCount} สำนวน (มากกว่ายอดที่ตั้งไว้{' '}
+                        {selectedDateTargetProgress.expectedCount} สำนวน)
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {selectedDateTargetProgress.isIncomplete && canEdit && onAddNewCaseForDate && (
+                  <button
+                    type="button"
+                    onClick={() => onAddNewCaseForDate(selectedDate)}
+                    className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition shadow-xs cursor-pointer shrink-0 self-start sm:self-auto"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>+ เพิ่มสำนวนที่เหลือ (ขาดอีก {selectedDateTargetProgress.remainingCount})</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* หัวข้อให้เลือก สรุปสถิติที่ฟ้องรายวัน พร้อมตัวกรองยังไม่กดเสร็จสิ้น */}
             <div className="mt-5 pt-4 border-t border-white/10">
@@ -2670,18 +2878,29 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                   <span className="w-5 h-5 rounded-md bg-purple-700 text-white flex items-center justify-center text-[10px]">👥</span>
                                   <span>จำเลยหลายคน: บางคนรับสารภาพ & บางคนปฏิเสธ (ป.วิ.อ. ม.176)</span>
                                 </span>
-                                {caseItem.hasPendingSeveredFiling && (
-                                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
-                                    caseItem.isSeveredFilingCompleted
-                                      ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
-                                      : alertInfo.status === 'overdue'
-                                      ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
-                                      : alertInfo.status === 'due_today'
-                                      ? 'bg-amber-400 text-slate-950 border-amber-500 font-extrabold animate-pulse'
-                                      : 'bg-purple-200 text-purple-950 border-purple-300'
-                                  }`}>
-                                    ✂️ {caseItem.isSeveredFilingCompleted ? (caseItem.severedNewBlackCaseNo ? `แยกฟ้องแล้ว (${caseItem.severedNewBlackCaseNo})` : 'ยื่นแยกฟ้องแล้ว') : alertInfo.alertBadgeText}
-                                  </span>
+                                {(caseItem.hasPendingSeveredFiling || caseItem.isSeveredFilingCompleted) && (
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
+                                      caseItem.isSeveredFilingCompleted
+                                        ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                                        : alertInfo.status === 'overdue'
+                                        ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
+                                        : alertInfo.status === 'due_today'
+                                        ? 'bg-amber-400 text-slate-950 border-amber-500 font-extrabold animate-pulse'
+                                        : 'bg-purple-200 text-purple-950 border-purple-300'
+                                    }`}>
+                                      ✂️ {caseItem.isSeveredFilingCompleted ? (caseItem.severedNewBlackCaseNo ? `แยกฟ้องเสร็จแล้ว (${caseItem.severedNewBlackCaseNo})` : 'แยกฟ้องเสร็จแล้ว') : alertInfo.alertBadgeText}
+                                    </span>
+                                    {!caseItem.isSeveredCase && (
+                                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
+                                        caseItem.isCompleted
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                          : 'bg-amber-100 text-amber-950 border-amber-400'
+                                      }`}>
+                                        {caseItem.isCompleted ? '✅ สำนวนแรก: เสร็จสิ้น' : '⚖️ สำนวนแรก: ยังคุมอุทธรณ์'}
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </div>
 
@@ -2710,9 +2929,9 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                         type="button"
                                         onClick={() => onMarkSeveredCompleted(caseItem)}
                                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-lg shadow-2xs transition cursor-pointer flex items-center gap-1"
-                                        title="บันทึกว่ายื่นแยกฟ้องเสร็จเรียบร้อยแล้ว"
+                                        title="บันทึกเฉพาะว่าแยกฟ้องจำเลยที่ปฏิเสธเสร็จแล้ว (ไม่ปิดการคุมอุทธรณ์สำนวนแรก)"
                                       >
-                                        <span>✓ ยื่นแยกฟ้องแล้ว</span>
+                                        <span>✓ แยกฟ้องเสร็จแล้ว</span>
                                       </button>
                                     )}
                                     {onCreateSeveredCase && (
@@ -3409,6 +3628,7 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                 const allCasesInGroup = groupedByFilingDate[dateKey] || [];
                 const incompleteInGroup = allCasesInGroup.filter((c) => !c.isCompleted).length;
                 const completedInGroup = allCasesInGroup.filter((c) => c.isCompleted).length;
+                const groupTargetProgress = getDailyFilingProgress(dateKey, cases, dailyFilingTargets);
                 const casesInGroup = allCasesInGroup.filter((c) => {
                   if (completionFilter === 'incomplete' && c.isCompleted) return false;
                   if (completionFilter === 'completed' && !c.isCompleted) return false;
@@ -3436,8 +3656,22 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                           <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-md tabular-nums whitespace-nowrap">
                             {casesInGroup.length !== allCasesInGroup.length
                               ? `${casesInGroup.length} / ${allCasesInGroup.length} สำนวน`
-                              : `${allCasesInGroup.length} สำนวน`}
+                              : groupTargetProgress.isTargetSet
+                                ? `${allCasesInGroup.length} / ${groupTargetProgress.expectedCount} สำนวน`
+                                : `${allCasesInGroup.length} สำนวน`}
                           </span>
+                          {groupTargetProgress.isIncomplete && (
+                            <span className="text-[11px] font-bold text-rose-800 bg-rose-100 border border-rose-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs tabular-nums">
+                              <AlertTriangle className="w-3 h-3 text-rose-600" />
+                              <span>ยังกรอกไม่ครบ (ขาดอีก {groupTargetProgress.remainingCount})</span>
+                            </span>
+                          )}
+                          {groupTargetProgress.isComplete && (
+                            <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              <span>กรอกครบยอดฟ้องแล้ว</span>
+                            </span>
+                          )}
                           {incompleteInGroup > 0 ? (
                             <span className="text-[11px] font-bold text-amber-950 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs">
                               <Clock className="w-3 h-3 text-amber-600" />

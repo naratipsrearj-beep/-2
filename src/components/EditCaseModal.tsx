@@ -581,6 +581,10 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
         ? (severedFilingDeadline || calculateSeveredDeadline(severedFilingOrderDate || judgmentDate || filingDate, severedFilingDaysLimit).deadlineDate)
         : undefined,
       isSeveredFilingCompleted: (hasPartialDenial && hasPendingSeveredFiling) ? isSeveredFilingCompleted : undefined,
+      severedFilingCompletedDate:
+        hasPartialDenial && hasPendingSeveredFiling && isSeveredFilingCompleted
+          ? caseItem.severedFilingCompletedDate || getTodayString()
+          : undefined,
       severedNewBlackCaseNo: (hasPartialDenial && hasPendingSeveredFiling && isSeveredFilingCompleted) ? (severedNewBlackCaseNo.trim() || undefined) : undefined,
 
       appointmentType: (isRequisitionCase || appointmentType === 'requisition')
@@ -1118,8 +1122,35 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
-                  คดีแยกฟ้อง
+                  สำนวนแยกฟ้องใหม่ (จำเลยปฏิเสธ)
                 </span>
+              </div>
+
+              <div className="bg-amber-50 border border-amber-300 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-amber-950">
+                <div>
+                  <strong>⚠️ ตรวจสอบก่อนบันทึก:</strong> โหมดนี้สำหรับ <strong>สำนวนใหม่ที่แยกฟ้องจำเลยที่ปฏิเสธ</strong> — หากนี่คือ <strong>สำนวนแรก</strong> ที่มีจำเลยรับสารภาพด้วย กรุณากดสลับเป็นสำนวนแรก เพื่อไม่ให้หลุดจากการคุมอุทธรณ์ 1 เดือน
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSeveredCase(false);
+                    setIsUnspecifiedStage(false);
+                    setHasJudgment(true);
+                    setDefendantPlea('confessed');
+                    setHasMultipleDefendants(true);
+                    setHasPartialDenial(true);
+                    setHasPendingSeveredFiling(true);
+                    if (!judgmentDate && filingDate) setJudgmentDate(filingDate);
+                    const ord = judgmentDate || filingDate || getTodayString();
+                    if (!severedFilingOrderDate) setSeveredFilingOrderDate(ord);
+                    if (!severedFilingDeadline) {
+                      setSeveredFilingDeadline(calculateSeveredDeadline(ord, severedFilingDaysLimit).deadlineDate);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-lg shadow-2xs transition cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  สลับเป็นสำนวนแรก (รับสารภาพ + แยกฟ้อง)
+                </button>
               </div>
 
               {/* เลือกสำนวนเดิมจากระบบเพื่อดึงข้อมูล ส.1, ส.4 และเลขคดีดำเดิมอัตโนมัติ */}
@@ -1965,50 +1996,55 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                           </div>
 
                           {/* สถานะการยื่นแยกฟ้อง */}
-                          <div className="p-2 bg-purple-50 rounded-lg border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="flex items-center gap-3">
-                              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
-                                <input
-                                  type="radio"
-                                  name="editSeveredStatusRadio"
-                                  checked={!isSeveredFilingCompleted}
-                                  onChange={() => setIsSeveredFilingCompleted(false)}
-                                  className="text-purple-600 focus:ring-purple-500"
-                                />
-                                <span>⏳ รอแยกฟ้อง (ระบบจะเตือนนับถอยหลัง {severedFilingDaysLimit} วัน)</span>
-                              </label>
+                          <div className="p-2.5 bg-purple-50 rounded-lg border border-purple-200 space-y-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-3 flex-wrap">
+                                <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
+                                  <input
+                                    type="radio"
+                                    name="editSeveredStatusRadio"
+                                    checked={!isSeveredFilingCompleted}
+                                    onChange={() => setIsSeveredFilingCompleted(false)}
+                                    className="text-purple-600 focus:ring-purple-500"
+                                  />
+                                  <span>⏳ รอแยกฟ้อง (ระบบจะเตือนนับถอยหลัง {severedFilingDaysLimit} วัน)</span>
+                                </label>
 
-                              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
-                                <input
-                                  type="radio"
-                                  name="editSeveredStatusRadio"
-                                  checked={isSeveredFilingCompleted}
-                                  onChange={() => setIsSeveredFilingCompleted(true)}
-                                  className="text-emerald-600 focus:ring-emerald-500"
-                                />
-                                <span>✅ ยื่นแยกฟ้องแล้ว</span>
-                              </label>
-                            </div>
-
-                            {isSeveredFilingCompleted && (
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs text-slate-600 shrink-0">คดีดำที่แยกฟ้อง:</span>
-                                <input
-                                  type="text"
-                                  placeholder="เช่น อ.125/2569"
-                                  value={severedNewBlackCaseNo}
-                                  onChange={(e) => setSeveredNewBlackCaseNo(e.target.value)}
-                                  className="text-xs border border-emerald-300 bg-white rounded-lg px-2 py-1 w-32 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-bold text-slate-800"
-                                />
+                                <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
+                                  <input
+                                    type="radio"
+                                    name="editSeveredStatusRadio"
+                                    checked={isSeveredFilingCompleted}
+                                    onChange={() => setIsSeveredFilingCompleted(true)}
+                                    className="text-emerald-600 focus:ring-emerald-500"
+                                  />
+                                  <span>✅ แยกฟ้องเสร็จแล้ว (เฉพาะจำเลยที่ปฏิเสธ)</span>
+                                </label>
                               </div>
-                            )}
+
+                              {isSeveredFilingCompleted && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs text-slate-600 shrink-0">คดีดำที่แยกฟ้อง:</span>
+                                  <input
+                                    type="text"
+                                    placeholder="เช่น อ.125/2569"
+                                    value={severedNewBlackCaseNo}
+                                    onChange={(e) => setSeveredNewBlackCaseNo(e.target.value)}
+                                    className="text-xs border border-emerald-300 bg-white rounded-lg px-2 py-1 w-32 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-bold text-slate-800"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+                              🔒 <strong>แยกสถานะเด็ดขาด:</strong> การเลือก <em>"แยกฟ้องเสร็จแล้ว"</em> จะปิดเฉพาะการเตือนแยกฟ้อง 7/15 วันเท่านั้น <strong>สำนวนแรก (จำเลยรับสารภาพ) จะยังคงคุมอุทธรณ์ 1 เดือนตามปกติ</strong> จนกว่าจะติ๊ก "เสร็จสิ้นสำนวน" ด้านล่าง
+                            </div>
                           </div>
 
                           {/* คำแนะนำการเชื่อมโยงระบบแยกฟ้อง */}
                           <div className="text-[11px] text-purple-900 bg-purple-100/70 p-2 rounded-lg border border-purple-200 flex items-start gap-1.5">
                             <span className="shrink-0 text-xs">🔗</span>
                             <div>
-                              <span><strong>ระบบเชื่อมโยงหัวข้อแยกฟ้อง:</strong> สำนวนนี้จะปรากฏในแท็บ/ตัวกรอง <strong>"✂️ สำนวนที่ศาลแยกฟ้อง"</strong> พร้อมแสดงการแจ้งเตือนเตือนด่วนภายใน {severedFilingDaysLimit} วัน และเชื่อมโยงผ่าน ส.1, ส.4 โดยอัตโนมัติ</span>
+                              <span><strong>ระบบเชื่อมโยงหัวข้อแยกฟ้อง:</strong> สำนวนนี้จะปรากฏในแท็บ/ตัวกรอง <strong>"✂️ สำนวนที่ศาลแยกฟ้อง"</strong> และหมวดเตือน <strong>"⚖️ คดีแยกฟ้องที่สำนวนแรกยังอยู่ระหว่างคุมอุทธรณ์"</strong> โดยเชื่อมโยงผ่าน ส.1, ส.4 อัตโนมัติ</span>
                             </div>
                           </div>
                         </div>
@@ -2893,17 +2929,17 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
               />
-              {hasSeveredKeywordInNotes(notes).matched && (
+              {hasSeveredKeywordInNotes(notes).matched && !isSeveredCase && (
                 <div
                   className={`mt-1.5 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
-                    caseItem?.isSubmittedToDuty || caseItem?.severedAlertDismissed
+                    caseItem?.severedAlertDismissed || hasPendingSeveredFiling || isSeveredFilingCompleted || hasPartialDenial
                       ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
                       : 'border-sky-300 bg-sky-50 text-sky-950'
                   }`}
                 >
                   <Info
                     className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                      caseItem?.isSubmittedToDuty || caseItem?.severedAlertDismissed
+                      caseItem?.severedAlertDismissed || hasPendingSeveredFiling || isSeveredFilingCompleted || hasPartialDenial
                         ? 'text-emerald-700'
                         : 'text-sky-700'
                     }`}
@@ -2911,15 +2947,15 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                   <span>
                     {caseItem?.severedAlertDismissed ? (
                       <>
-                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — กดหยุดเตือนแล้ว ({caseItem.severedAlertDismissedReason || 'ศาลไม่ได้สั่งแยกฟ้อง'})
+                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — ตรวจสอบเบื้องต้นแล้ว ({caseItem.severedAlertDismissedReason || 'ศาลไม่ได้สั่งแยกฟ้อง'})
                       </>
-                    ) : caseItem?.isSubmittedToDuty ? (
+                    ) : hasPendingSeveredFiling || isSeveredFilingCompleted || hasPartialDenial ? (
                       <>
-                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — สำนวนนี้เสนอเวรชี้แล้ว จึงไม่มีการแจ้งเตือนค้างเสนอเวรชี้ 5 วัน
+                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — ยืนยันว่าศาลสั่งแยกฟ้องแล้ว (เมื่อยื่นฟ้องสำนวนแยกฟ้อง ให้เลือกเพิ่มในหน้าเพิ่มสำนวนฟ้องประจำวัน)
                       </>
                     ) : (
                       <>
-                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — ระบบจะแจ้งเตือนให้เสนอเวรชี้ภายใน 5 วัน จนกว่าจะกดเสนอเวรชี้
+                        ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในหมายเหตุ — ระบบจะเตือนให้ <strong>ตรวจสอบเบื้องต้นว่าศาลสั่งแยกฟ้องหรือไม่</strong> (หากศาลสั่งแยกฟ้องให้เปิดเตือน และเพิ่มสำนวนแยกฟ้องเข้าฟ้องประจำวัน หากศาลไม่ได้สั่งให้กดหยุดเตือน)
                       </>
                     )}
                   </span>
@@ -2933,6 +2969,12 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                 ? 'bg-emerald-50/90 border-emerald-300 ring-1 ring-emerald-300'
                 : 'bg-slate-50 border-slate-200'
             }`}>
+              {!isSeveredCase && (hasPartialDenial || hasPendingSeveredFiling || isSeveredFilingCompleted) && (
+                <div className="bg-purple-50 border border-purple-300 rounded-lg p-2.5 text-[11px] text-purple-950">
+                  <strong>⚠️ แยกสถานะจาก "แยกฟ้องเสร็จ":</strong> ช่อง <em>"เสร็จสิ้นสำนวน"</em> ด้านล่างนี้ใช้ปิดเฉพาะ <strong>สำนวนแรก (จำเลยที่รับสารภาพ)</strong> เมื่อพ้นการคุมอุทธรณ์แล้วเท่านั้น (ถ้าแค่แยกฟ้องจำเลยที่ปฏิเสธเสร็จแล้ว ให้ติ๊กในหัวข้อแยกฟ้องด้านบน ไม่ต้องติ๊กช่องนี้)
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <input
@@ -2949,10 +2991,10 @@ export const EditCaseModal: React.FC<EditCaseModalProps> = ({
                   />
                   <div>
                     <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5 font-['Prompt']">
-                      <span>✅ บันทึกสถานะ "เสร็จสิ้นสำนวน"</span>
+                      <span>✅ บันทึกสถานะ "เสร็จสิ้นสำนวนแรก"</span>
                       {isCompleted && (
                         <span className="text-[10px] bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded-full">
-                          หยุดแจ้งเตือนแล้ว
+                          หยุดแจ้งเตือนสำนวนแรกแล้ว
                         </span>
                       )}
                     </span>

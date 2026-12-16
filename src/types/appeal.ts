@@ -111,7 +111,8 @@ export interface AppealCase {
   severedFilingDaysLimit?: number;  // กำหนดระยะเวลายื่นแยกฟ้องตามคำสั่งศาล (เช่น 7 วัน หรือ 15 วัน)
   severedFilingOrderDate?: string;  // วันที่ศาลมีคำสั่งให้แยกฟ้อง (YYYY-MM-DD)
   severedFilingDeadline?: string;   // วันครบกำหนดยื่นแยกฟ้อง (YYYY-MM-DD)
-  isSeveredFilingCompleted?: boolean;// ดำเนินการแยกฟ้องแล้วหรือไม่
+  isSeveredFilingCompleted?: boolean;// ดำเนินการแยกฟ้องจำเลยที่ปฏิเสธแล้วหรือไม่ (แยกจาก isCompleted ของสำนวนแรกเด็ดขาด)
+  severedFilingCompletedDate?: string; // วันที่ดำเนินการยื่นแยกฟ้องเสร็จ (YYYY-MM-DD)
   severedNewBlackCaseNo?: string;   // เลขคดีดำของสำนวนที่แยกฟ้องใหม่ (เช่น อ.125/2569)
   severedNewCaseId?: string;        // ID ของสำนวนคดีใหม่ที่แยกฟ้องแล้ว
 
@@ -247,6 +248,10 @@ export type ActivityActionType =
   | 'word_template_deleted'   // ลบแม่แบบ Word (.docx)
   | 'prosecutor_added'        // เพิ่มชื่ออัยการในระบบ
   | 'prosecutor_deleted'      // ลบชื่ออัยการออกจากระบบ
+  | 'legal_officer_added'     // เพิ่มชื่อนิติกรในระบบ
+  | 'legal_officer_deleted'   // ลบชื่อนิติกรออกจากระบบ
+  | 'daily_filing_target_updated' // กำหนด/แก้ไขปริมาณสำนวนที่ฟ้องประจำวัน
+  | 'severed_filing_completed'    // บันทึกยื่นแยกฟ้องจำเลยที่ปฏิเสธเสร็จสิ้น (แยกจากสำนวนแรก)
   | 'other';
 
 export interface ActivityLog {
@@ -342,3 +347,21 @@ export interface ProsecutorProfile {
   updatedAt: string;
 }
 
+// ==================== ทำเนียบรายชื่อนิติกรในระบบ (Legal Officer Directory) ====================
+export interface LegalOfficerProfile {
+  id: string;
+  fullName: string;          // ชื่อ-สกุลเต็ม เช่น "นายสมชาย ใจดี"
+  shortName?: string;        // ชื่อย่อ/คีย์ลัด เช่น "สช", "นร"
+  position?: string;         // ตำแหน่ง (ไม่บังคับ) เช่น "นิติกรชำนาญการ"
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ==================== ปริมาณสำนวนที่ฟ้องประจำวัน (Daily Filing Target) ====================
+export interface DailyFilingTarget {
+  filingDate: string;        // วันที่ยื่นฟ้อง (YYYY-MM-DD) ใช้เป็น Doc ID ด้วย
+  expectedCount: number;     // ปริมาณสำนวนที่ฟ้องในวันนั้น (เป้าหมาย)
+  updatedBy?: string;        // ผู้บันทึกหรือแก้ไขล่าสุด
+  updatedAt: string;         // ISO timestamp
+}

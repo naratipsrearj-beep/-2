@@ -16,7 +16,7 @@ import {
   limit
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog, WordTemplate, ProsecutorProfile } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, DailyJudgmentFollowUp, ActivityLog, WordTemplate, ProsecutorProfile, LegalOfficerProfile, DailyFilingTarget } from '../types/appeal';
 import { isSampleCaseId } from './storageService';
 import { auth } from './auth';
 
@@ -1203,3 +1203,158 @@ export async function deleteProsecutorFromFirestore(prosecutorId: string): Promi
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ==================== System Legal Officer Directory Collection ====================
+
+/**
+ * Subscribe in real time to saved system legal officers (bounded to 200 entries)
+ */
+export function subscribeToLegalOfficers(
+  onData: (legalOfficers: LegalOfficerProfile[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'legal_officers';
+  const officersQuery = query(collection(db, path), limit(200));
+  return onSnapshot(
+    officersQuery,
+    (snapshot) => {
+      const list: LegalOfficerProfile[] = [];
+      snapshot.forEach((d) => {
+        list.push({
+          id: d.id,
+          ...d.data(),
+        } as LegalOfficerProfile);
+      });
+      list.sort((a, b) => a.fullName.localeCompare(b.fullName, 'th'));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrappedErr: any) {
+        if (onError) onError(wrappedErr);
+      }
+    }
+  );
+}
+
+/**
+ * Save or update a legal officer in Firestore (lengths match firebase-blueprint.json & firestore.rules)
+ */
+export async function saveLegalOfficerToFirestore(legalOfficer: LegalOfficerProfile): Promise<void> {
+  const safeId = legalOfficer.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `legal_officers/${safeId}`;
+  const cleanPayload: Record<string, any> = {
+    id: safeId,
+    fullName: legalOfficer.fullName.trim().slice(0, 160),
+    createdAt: legalOfficer.createdAt.slice(0, 64),
+    updatedAt: legalOfficer.updatedAt.slice(0, 64),
+  };
+  if (legalOfficer.shortName && legalOfficer.shortName.trim()) {
+    cleanPayload.shortName = legalOfficer.shortName.trim().slice(0, 40);
+  }
+  if (legalOfficer.position && legalOfficer.position.trim()) {
+    cleanPayload.position = legalOfficer.position.trim().slice(0, 140);
+  }
+  if (legalOfficer.createdBy && legalOfficer.createdBy.trim()) {
+    cleanPayload.createdBy = legalOfficer.createdBy.trim().slice(0, 140);
+  }
+
+  try {
+    await setDoc(doc(db, 'legal_officers', safeId), cleanPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Delete a legal officer from Firestore
+ */
+export async function deleteLegalOfficerFromFirestore(legalOfficerId: string): Promise<void> {
+  const path = `legal_officers/${legalOfficerId}`;
+  try {
+    await deleteDoc(doc(db, 'legal_officers', legalOfficerId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ==================== Daily Filing Volume Targets Collection ====================
+
+/**
+ * Subscribe in real time to daily filing volume targets (bounded to 366 days)
+ */
+export function subscribeToDailyFilingTargets(
+  onData: (targets: DailyFilingTarget[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'daily_filing_targets';
+  const targetsQuery = query(collection(db, path), limit(366));
+  return onSnapshot(
+    targetsQuery,
+    (snapshot) => {
+      const list: DailyFilingTarget[] = [];
+      snapshot.forEach((d) => {
+        const data = d.data() as Partial<DailyFilingTarget>;
+        list.push({
+          filingDate: d.id,
+          expectedCount: Number(data.expectedCount || 0),
+          updatedBy: data.updatedBy,
+          updatedAt: data.updatedAt || '',
+        });
+      });
+      list.sort((a, b) => b.filingDate.localeCompare(a.filingDate));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrappedErr: any) {
+        if (onError) onError(wrappedErr);
+      }
+    }
+  );
+}
+
+/**
+ * Save or update daily filing target count for a specific filingDate (YYYY-MM-DD)
+ */
+export async function saveDailyFilingTargetToFirestore(target: DailyFilingTarget): Promise<void> {
+  const cleanDate = target.filingDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new Error('Invalid filingDate format (expected YYYY-MM-DD)');
+  }
+  const clampedCount = Math.max(1, Math.min(500, Math.round(Number(target.expectedCount))));
+  const path = `daily_filing_targets/${cleanDate}`;
+  const cleanPayload: Record<string, any> = {
+    filingDate: cleanDate,
+    expectedCount: clampedCount,
+    updatedAt: (target.updatedAt || new Date().toISOString()).slice(0, 64),
+  };
+  if (target.updatedBy && target.updatedBy.trim()) {
+    cleanPayload.updatedBy = target.updatedBy.trim().slice(0, 140);
+  }
+
+  try {
+    await setDoc(doc(db, 'daily_filing_targets', cleanDate), cleanPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Delete daily filing target count for a specific filingDate
+ */
+export async function deleteDailyFilingTargetFromFirestore(filingDate: string): Promise<void> {
+  const cleanDate = filingDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new Error('Invalid filingDate format (expected YYYY-MM-DD)');
+  }
+  const path = `daily_filing_targets/${cleanDate}`;
+  try {
+    await deleteDoc(doc(db, 'daily_filing_targets', cleanDate));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -1,4 +1,4 @@
-import { AppealCase, DailyJudgmentFollowUp, SheetConfig, MonthlyDutyRoster, ActivityLog, WordTemplate, ProsecutorProfile } from '../types/appeal';
+import { AppealCase, DailyJudgmentFollowUp, SheetConfig, MonthlyDutyRoster, ActivityLog, WordTemplate, ProsecutorProfile, LegalOfficerProfile, DailyFilingTarget } from '../types/appeal';
 
 const STORAGE_KEY_CASES = 'appeal_tracker_cases_v2';
 const STORAGE_KEY_FOLLOWUPS = 'appeal_tracker_followups_v2';
@@ -7,6 +7,8 @@ const STORAGE_KEY_DUTY_ROSTERS = 'appeal_tracker_duty_rosters_v2';
 const STORAGE_KEY_ACTIVITY_LOGS = 'appeal_tracker_activity_logs_v1';
 const STORAGE_KEY_WORD_TEMPLATES = 'appeal_tracker_word_templates_v1';
 const STORAGE_KEY_PROSECUTORS = 'appeal_tracker_prosecutors_v1';
+const STORAGE_KEY_LEGAL_OFFICERS = 'appeal_tracker_legal_officers_v1';
+const STORAGE_KEY_DAILY_FILING_TARGETS = 'appeal_tracker_daily_filing_targets_v1';
 
 // Purge legacy v1 cache to prevent resurrecting deleted cases
 try {
@@ -709,3 +711,44 @@ export function saveProsecutorsToLocal(prosecutors: ProsecutorProfile[]) {
   }
 }
 
+export function getSavedLegalOfficers(): LegalOfficerProfile[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_LEGAL_OFFICERS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (err) {
+    console.warn('Failed to read saved legal officers:', err);
+  }
+  return [];
+}
+
+export function saveLegalOfficersToLocal(legalOfficers: LegalOfficerProfile[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY_LEGAL_OFFICERS, JSON.stringify(legalOfficers));
+  } catch (err) {
+    console.warn('Failed to save legal officers to localStorage:', err);
+  }
+}
+
+export function getSavedDailyFilingTargets(): DailyFilingTarget[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DAILY_FILING_TARGETS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (err) {
+    console.warn('Failed to read saved daily filing targets:', err);
+  }
+  return [];
+}
+
+export function saveDailyFilingTargetsToLocal(targets: DailyFilingTarget[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY_DAILY_FILING_TARGETS, JSON.stringify(targets));
+  } catch (err) {
+    console.warn('Failed to save daily filing targets to localStorage:', err);
+  }
+}

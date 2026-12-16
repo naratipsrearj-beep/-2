@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -261,6 +262,8 @@ ${requestedMonth ? `ผู้ใช้ระบุเดือนที่ต้
     }
   });
 
+  const httpServer = http.createServer(app);
+
   // Serve static assets or mount Vite in development
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.resolve(__dirname, 'dist')));
@@ -270,13 +273,17 @@ ${requestedMonth ? `ผู้ใช้ระบุเดือนที่ต้
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Duty Tracker Server running on port ${PORT}`);
   });
 }

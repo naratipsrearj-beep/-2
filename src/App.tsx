@@ -27,7 +27,7 @@ import {
   X
 } from 'lucide-react';
 
-import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup, WordTemplate, ProsecutorProfile } from './types/appeal';
+import { AppealCase, DailyJudgmentFollowUp, SheetConfig, CaseCompletionReason, MonthlyDutyRoster, DailyDutyRecord, ActivityLog, ActivityActionType, CaseRevision, DeletedCaseBackup, WordTemplate, ProsecutorProfile, LegalOfficerProfile, DailyFilingTarget } from './types/appeal';
 import { initAuth, googleSignIn, logout, getAccessToken, AppAuthUser, loginWithAdminPin, getSavedPinAdminSession, clearPinAdminSession, getPinSessionStorageKey } from './services/auth';
 import {
   fetchAppealCases,
@@ -53,6 +53,10 @@ import {
   saveWordTemplates,
   getSavedProsecutors,
   saveProsecutorsToLocal,
+  getSavedLegalOfficers,
+  saveLegalOfficersToLocal,
+  getSavedDailyFilingTargets,
+  saveDailyFilingTargetsToLocal,
 } from './services/storageService';
 import { getTodayDuty } from './services/dutyService';
 import {
@@ -102,9 +106,16 @@ import {
   subscribeToProsecutors,
   saveProsecutorToFirestore,
   deleteProsecutorFromFirestore,
+  subscribeToLegalOfficers,
+  saveLegalOfficerToFirestore,
+  deleteLegalOfficerFromFirestore,
+  subscribeToDailyFilingTargets,
+  saveDailyFilingTargetToFirestore,
+  deleteDailyFilingTargetFromFirestore,
 } from './services/firestoreService';
 
 import { Header } from './components/Header';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { StatsSummary } from './components/StatsSummary';
 import { UrgentAlertBanner } from './components/UrgentAlertBanner';
 import { CaseTable } from './components/CaseTable';
@@ -115,7 +126,8 @@ import { DutyRosterEntryModal } from './components/DutyRosterEntryModal';
 import { AddCaseModal } from './components/AddCaseModal';
 import { CompleteModal } from './components/CompleteModal';
 import { ExtendDeadlineModal } from './components/ExtendDeadlineModal';
-import { formatThaiDate, getTodayString } from './utils/dateUtils';
+import { formatThaiDate, getTodayString, calculateSeveredDeadline } from './utils/dateUtils';
+import { getDailyFilingProgress, isValidFilingDateStr } from './utils/dailyFilingTargetUtils';
 import { SpreadsheetModal } from './components/SpreadsheetModal';
 import { ConfirmationDialog } from './components/ConfirmationDialog';
 import { VoiceSearchBar } from './components/VoiceSearchBar';
@@ -147,7 +159,9 @@ import { MonthlyPdfExportModal } from './components/MonthlyPdfExportModal';
 import { CaseDetailModal } from './components/CaseDetailModal';
 import { WordTemplateModal } from './components/WordTemplateModal';
 import { ProsecutorDirectoryModal } from './components/ProsecutorDirectoryModal';
-import { generateProsecutorId, suggestShortNameFromFullName } from './utils/prosecutorUtils';
+import { LegalOfficerDirectoryModal } from './components/LegalOfficerDirectoryModal';
+import { generateProsecutorId, generateLegalOfficerId, suggestShortNameFromFullName } from './utils/prosecutorUtils';
+import { createSeveredCasePrefill } from './utils/linkedCaseUtils';
 import {
   getSavedRevisions,
   saveRevisions,
@@ -244,6 +258,7 @@ export default function App() {
     prosecutorName?: string;
   }>({ isOpen: false });
   const [addCaseInitialFilingDate, setAddCaseInitialFilingDate] = useState<string | undefined>();
+  const [addCaseInitialPrefill, setAddCaseInitialPrefill] = useState<Partial<AppealCase> | undefined>();
   const [selectedCaseForComplete, setSelectedCaseForComplete] = useState<AppealCase | null>(null);
   const [selectedCaseForSubmitDuty, setSelectedCaseForSubmitDuty] = useState<AppealCase | null>(null);
   const [selectedCaseForExtend, setSelectedCaseForExtend] = useState<AppealCase | null>(null);
@@ -296,6 +311,13 @@ export default function App() {
   // System Prosecutor Directory (รายชื่ออัยการในระบบ + ชื่อย่อ)
   const [prosecutors, setProsecutors] = useState<ProsecutorProfile[]>(() => getSavedProsecutors());
   const [isProsecutorDirectoryOpen, setIsProsecutorDirectoryOpen] = useState(false);
+
+  // System Legal Officer Directory (ฐานรายชื่อนิติกรในระบบ + ชื่อย่อ)
+  const [legalOfficers, setLegalOfficers] = useState<LegalOfficerProfile[]>(() => getSavedLegalOfficers());
+  const [isLegalOfficerDirectoryOpen, setIsLegalOfficerDirectoryOpen] = useState(false);
+
+  // Daily Filing Volume Targets (ปริมาณสำนวนที่ฟ้องในแต่ละวัน)
+  const [dailyFilingTargets, setDailyFilingTargets] = useState<DailyFilingTarget[]>(() => getSavedDailyFilingTargets());
 
   // Data Rollback & Revisions (ระบบย้อนกลับข้อมูลที่กรอกไปแล้วและกู้คืนสำนวน)
   const [revisions, setRevisions] = useState<CaseRevision[]>(() => getSavedRevisions());
@@ -1016,6 +1038,24 @@ export default function App() {
       (err) => console.warn('Real-time prosecutors sync error:', err)
     );
 
+    // 9. Real-time subscribe to System Legal Officer Directory
+    const unsubLegalOfficers = subscribeToLegalOfficers(
+      (remoteOfficers) => {
+        setLegalOfficers(remoteOfficers);
+        saveLegalOfficersToLocal(remoteOfficers);
+      },
+      (err) => console.warn('Real-time legal officers sync error:', err)
+    );
+
+    // 10. Real-time subscribe to Daily Filing Targets
+    const unsubDailyTargets = subscribeToDailyFilingTargets(
+      (remoteTargets) => {
+        setDailyFilingTargets(remoteTargets);
+        saveDailyFilingTargetsToLocal(remoteTargets);
+      },
+      (err) => console.warn('Real-time daily filing targets sync error:', err)
+    );
+
     return () => {
       unsubCases();
       unsubRosters();
@@ -1025,6 +1065,8 @@ export default function App() {
       unsubLogs();
       unsubWordTemplates();
       unsubProsecutors();
+      unsubLegalOfficers();
+      unsubDailyTargets();
     };
   }, [user]);
 
@@ -1058,6 +1100,14 @@ export default function App() {
   useEffect(() => {
     saveProsecutorsToLocal(prosecutors);
   }, [prosecutors]);
+
+  useEffect(() => {
+    saveLegalOfficersToLocal(legalOfficers);
+  }, [legalOfficers]);
+
+  useEffect(() => {
+    saveDailyFilingTargetsToLocal(dailyFilingTargets);
+  }, [dailyFilingTargets]);
 
   useEffect(() => {
     saveSheetConfig(sheetConfig);
@@ -1484,16 +1534,42 @@ export default function App() {
       showToast('เฉพาะแอดมินหรือผู้ร่วมแก้ไขเท่านั้นที่สามารถเพิ่มสำนวนได้ (เจ้าหน้าที่คุมอุทธรณ์ไม่มีสิทธิ์เพิ่มสำนวน)');
       return;
     }
+    const nowIso = new Date().toISOString();
     const newId = `case_${Date.now()}`;
     const newCase: AppealCase = {
       ...caseData,
       id: newId,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
 
+    // หากสำนวนใหม่เป็น "สำนวนแยกฟ้องจำเลยที่ปฏิเสธ" ที่สร้างจากสำนวนแรก
+    // ให้บันทึกเฉพาะสถานะ "แยกฟ้องเสร็จแล้ว" บนสำนวนแรก โดยไม่แตะต้อง isCompleted ของสำนวนแรกเด็ดขาด
+    let updatedParentCase: AppealCase | null = null;
+    let baseCases = cases;
+    if (newCase.isSeveredCase && newCase.severedFromCaseId) {
+      const parentTarget = cases.find((c) => c.id === newCase.severedFromCaseId);
+      if (parentTarget) {
+        updatedParentCase = {
+          ...parentTarget,
+          hasPartialDenial: true,
+          hasPendingSeveredFiling: true,
+          isSeveredFilingCompleted: true,
+          severedFilingCompletedDate: parentTarget.severedFilingCompletedDate || newCase.filingDate || getTodayString(),
+          severedNewBlackCaseNo: newCase.blackCaseNo,
+          severedNewCaseId: newCase.id,
+          updatedAt: nowIso,
+          // สำนวนแรกยังคงสถานะ isCompleted เดิมไว้ (ไม่ปิดการคุมอุทธรณ์)
+        };
+        baseCases = cases.map((c) => (c.id === parentTarget.id ? updatedParentCase! : c));
+        saveCaseToFirestore(updatedParentCase).catch((e) =>
+          console.warn('Firestore update parent split status error:', e)
+        );
+      }
+    }
+
     // Update state immediately
-    const updated = [newCase, ...cases];
+    const updated = [newCase, ...baseCases];
     setCases(updated);
     saveCases(updated);
     saveCaseToFirestore(newCase).catch((e) => console.warn('Firestore save case error:', e));
@@ -1506,7 +1582,18 @@ export default function App() {
       },
       `เพิ่มสำนวนดำ ${newCase.blackCaseNo} เรียบร้อยแล้ว`
     );
-    showToast(`เพิ่มสำนวนดำ ${newCase.blackCaseNo} ครบกำหนด 1 เดือนเรียบร้อยแล้ว`);
+    const filingProgress = getDailyFilingProgress(newCase.filingDate, updated, dailyFilingTargets);
+    if (filingProgress.isTargetSet && filingProgress.isIncomplete) {
+      showToast(
+        `เพิ่มสำนวนดำ ${newCase.blackCaseNo} แล้ว — ⚠️ ยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ (${filingProgress.actualCount}/${filingProgress.expectedCount} สำนวน • ขาดอีก ${filingProgress.remainingCount})`
+      );
+    } else if (filingProgress.isTargetSet && filingProgress.isComplete) {
+      showToast(
+        `เพิ่มสำนวนดำ ${newCase.blackCaseNo} แล้ว — ✅ กรอกปริมาณสำนวนคดีที่ฟ้องวันที่ ${formatThaiDate(newCase.filingDate, { short: true })} ครบ ${filingProgress.expectedCount}/${filingProgress.expectedCount} สำนวนแล้ว!`
+      );
+    } else {
+      showToast(`เพิ่มสำนวนดำ ${newCase.blackCaseNo} ครบกำหนด 1 เดือนเรียบร้อยแล้ว`);
+    }
 
     logAction(
       'case_created',
@@ -1761,7 +1848,7 @@ export default function App() {
       ...targetCase,
       severedAlertDismissed: true,
       severedAlertDismissedAt: new Date().toISOString(),
-      severedAlertDismissedReason: 'ศาลไม่ได้สั่งแยกฟ้อง',
+      severedAlertDismissedReason: 'ตรวจสอบเบื้องต้นแล้ว: ศาลไม่ได้สั่งแยกฟ้อง',
       updatedAt: new Date().toISOString(),
     };
 
@@ -1779,7 +1866,7 @@ export default function App() {
         email: user?.email || undefined,
       },
       'status_change',
-      'หยุดเตือนแยกฟ้อง (ศาลไม่ได้สั่งแยกฟ้อง)'
+      'ตรวจสอบเบื้องต้นแล้ว: ศาลไม่ได้สั่งแยกฟ้อง (หยุดเตือน)'
     );
     if (rev) setRevisions(getSavedRevisions());
 
@@ -1790,22 +1877,192 @@ export default function App() {
         requiredRole: 'complete',
         caseSnapshots: [{ caseId, before: targetCase, after: updatedCase }],
       },
-      `หยุดเตือนแยกฟ้องคดีดำ ${targetCase.blackCaseNo} แล้ว (ศาลไม่ได้สั่งแยกฟ้อง)`
+      `ตรวจสอบเบื้องต้นแล้ว: คดีดำ ${targetCase.blackCaseNo} ศาลไม่ได้สั่งแยกฟ้อง (หยุดเตือน)`
     );
 
     logAction(
       'case_updated',
-      'หยุดเตือนแยกฟ้อง',
+      'ตรวจสอบเบื้องต้น: ศาลไม่ได้สั่งแยกฟ้อง',
       `คดีดำ ${targetCase.blackCaseNo}`,
-      'หยุดการแจ้งเตือนแยกฟ้องเนื่องจากศาลไม่ได้สั่งแยกฟ้อง',
+      'ตรวจสอบแล้วพบว่าศาลไม่ได้สั่งแยกฟ้อง จึงหยุดการแจ้งเตือนเบื้องต้น',
       {
         blackCaseNo: targetCase.blackCaseNo,
-        reason: 'ศาลไม่ได้สั่งแยกฟ้อง',
+        reason: 'ตรวจสอบเบื้องต้นแล้ว: ศาลไม่ได้สั่งแยกฟ้อง',
       },
       caseId
     );
 
-    showToast(`หยุดการแจ้งเตือนแยกฟ้องคดีดำ ${targetCase.blackCaseNo} แล้ว (ศาลไม่ได้สั่งแยกฟ้อง)`);
+    showToast(`ตรวจสอบเบื้องต้นแล้ว: คดีดำ ${targetCase.blackCaseNo} ศาลไม่ได้สั่งแยกฟ้อง (หยุดเตือน)`);
+  };
+
+  // ยืนยันจากคำเตือนเบื้องต้นในหมายเหตุว่า "ศาลสั่งแยกฟ้อง" -> เปิดเตือนแยกฟ้อง 7 วัน และคุมอุทธรณ์สำนวนแรก
+  const handleConfirmCourtOrderedSplit = async (caseItem: AppealCase) => {
+    if (!canEdit && !canComplete) {
+      showToast('คุณไม่มีสิทธิ์ยืนยันคำสั่งแยกฟ้อง');
+      return;
+    }
+    const targetCase = cases.find((c) => c.id === caseItem.id);
+    if (!targetCase) return;
+
+    const daysLimit = targetCase.severedFilingDaysLimit || 7;
+    const orderDate =
+      targetCase.severedFilingOrderDate ||
+      targetCase.judgmentDate ||
+      targetCase.filingDate ||
+      getTodayString();
+    const deadlineDate =
+      targetCase.severedFilingDeadline ||
+      calculateSeveredDeadline(orderDate, daysLimit).deadlineDate;
+
+    const updatedCase: AppealCase = {
+      ...targetCase,
+      hasMultipleDefendants: true,
+      hasPartialDenial: true,
+      hasPendingSeveredFiling: true,
+      severedFilingDaysLimit: daysLimit,
+      severedFilingOrderDate: orderDate,
+      severedFilingDeadline: deadlineDate,
+      severedAlertDismissed: false,
+      severedAlertDismissedAt: undefined,
+      severedAlertDismissedReason: undefined,
+      isCompleted: targetCase.isCompleted,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const newCases = cases.map((c) => (c.id === targetCase.id ? updatedCase : c));
+    setCases(newCases);
+    saveCases(newCases);
+    saveCaseToFirestore(updatedCase).catch((e) =>
+      console.warn('Firestore confirm court ordered split error:', e)
+    );
+
+    const rev = recordCaseRevision(
+      targetCase,
+      updatedCase,
+      {
+        name: user?.displayName || (isPinAdmin ? 'Admin (PIN)' : isPinAppealOfficer ? 'จนท.คุมอุทธรณ์' : 'ผู้ใช้งาน'),
+        role: userRole,
+        email: user?.email || undefined,
+      },
+      'status_change',
+      `ยืนยันศาลสั่งแยกฟ้อง (เปิดเตือน ${daysLimit} วัน และคุมอุทธรณ์สำนวนแรก)`
+    );
+    if (rev) setRevisions(getSavedRevisions());
+
+    pushUndoEntry(
+      {
+        type: 'update_cases',
+        label: `ยืนยันศาลสั่งแยกฟ้อง ${targetCase.blackCaseNo}`,
+        requiredRole: 'complete',
+        caseSnapshots: [{ caseId: targetCase.id, before: targetCase, after: updatedCase }],
+      },
+      `ยืนยันศาลสั่งแยกฟ้องคดีดำ ${targetCase.blackCaseNo} แล้ว`
+    );
+
+    logAction(
+      'case_updated',
+      'ยืนยันศาลสั่งแยกฟ้อง',
+      `คดีดำ ${targetCase.blackCaseNo}`,
+      `ยืนยันจากหมายเหตุว่าศาลสั่งแยกฟ้อง (เปิดเตือนภายใน ${daysLimit} วัน ครบ ${deadlineDate} พร้อมคุมอุทธรณ์สำนวนแรก)`,
+      {
+        blackCaseNo: targetCase.blackCaseNo,
+        severedFilingDeadline: deadlineDate,
+      },
+      targetCase.id
+    );
+
+    showToast(
+      `ยืนยันศาลสั่งแยกฟ้องคดีดำ ${targetCase.blackCaseNo} — เปิดเตือน ${daysLimit} วัน และคุมอุทธรณ์สำนวนแรกแล้ว (เมื่อฟ้องสำนวนแยกฟ้องให้เลือกเพิ่มสำนวนฟ้องประจำวัน)`
+    );
+  };
+
+  // บันทึกสถานะ "แยกฟ้องจำเลยที่ปฏิเสธเสร็จสิ้นแล้ว" โดยแยกขาดจาก "สำนวนแรกเสร็จสิ้น (isCompleted)" เด็ดขาด
+  const handleMarkSeveredCompleted = async (caseItem: AppealCase, newBlackNo?: string) => {
+    if (!canEdit && !canComplete) {
+      showToast('คุณไม่มีสิทธิ์บันทึกสถานะแยกฟ้อง');
+      return;
+    }
+    const targetCase = cases.find((c) => c.id === caseItem.id);
+    if (!targetCase) return;
+
+    const cleanNewBlackNo = newBlackNo?.trim() || targetCase.severedNewBlackCaseNo;
+    const completedSplitDate = targetCase.severedFilingCompletedDate || getTodayString();
+    const updatedCase: AppealCase = {
+      ...targetCase,
+      hasPartialDenial: true,
+      hasPendingSeveredFiling: true,
+      isSeveredFilingCompleted: true,
+      severedFilingCompletedDate: completedSplitDate,
+      severedNewBlackCaseNo: cleanNewBlackNo || undefined,
+      // สำคัญ: คงสถานะ isCompleted ของสำนวนแรกไว้ตามเดิม ห้ามปิดการคุมอุทธรณ์ของสำนวนแรก
+      isCompleted: targetCase.isCompleted,
+      completedDate: targetCase.completedDate,
+      completionReason: targetCase.completionReason,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const newCases = cases.map((c) => (c.id === targetCase.id ? updatedCase : c));
+    setCases(newCases);
+    saveCases(newCases);
+    saveCaseToFirestore(updatedCase).catch((e) => console.warn('Firestore mark severed completed error:', e));
+
+    const rev = recordCaseRevision(
+      targetCase,
+      updatedCase,
+      {
+        name: user?.displayName || (isPinAdmin ? 'Admin (PIN)' : isPinAppealOfficer ? 'จนท.คุมอุทธรณ์' : 'ผู้ใช้งาน'),
+        role: userRole,
+        email: user?.email || undefined,
+      },
+      'status_change',
+      `บันทึกแยกฟ้องเสร็จแล้ว${cleanNewBlackNo ? ` (ดำใหม่ ${cleanNewBlackNo})` : ''} — สำนวนแรกยังคุมอุทธรณ์แยกต่างหาก`
+    );
+    if (rev) setRevisions(getSavedRevisions());
+
+    pushUndoEntry(
+      {
+        type: 'update_cases',
+        label: `บันทึกแยกฟ้องเสร็จ ${targetCase.blackCaseNo}`,
+        requiredRole: 'complete',
+        caseSnapshots: [{ caseId: targetCase.id, before: targetCase, after: updatedCase }],
+      },
+      `บันทึกแยกฟ้องคดีดำ ${targetCase.blackCaseNo} เสร็จสิ้นแล้ว`
+    );
+
+    logAction(
+      'severed_filing_completed',
+      'แยกฟ้องจำเลยที่ปฏิเสธเสร็จสิ้น',
+      `คดีดำ ${targetCase.blackCaseNo}`,
+      `บันทึกยื่นแยกฟ้องเสร็จแล้ว${cleanNewBlackNo ? ` (สำนวนแยกฟ้องใหม่: ${cleanNewBlackNo})` : ''} — คงสถานะคุมอุทธรณ์ของสำนวนแรกแยกไว้ตามเดิม`,
+      {
+        blackCaseNo: targetCase.blackCaseNo,
+        severedNewBlackCaseNo: cleanNewBlackNo,
+        firstCaseCompleted: Boolean(targetCase.isCompleted),
+      },
+      targetCase.id
+    );
+
+    showToast(
+      targetCase.isCompleted
+        ? `บันทึก "แยกฟ้องเสร็จแล้ว" คดีดำ ${targetCase.blackCaseNo} เรียบร้อย`
+        : `บันทึก "แยกฟ้องเสร็จแล้ว" คดีดำ ${targetCase.blackCaseNo} — สำนวนแรกยังคงคุมอุทธรณ์อยู่ตามปกติ`
+    );
+  };
+
+  // เปิดฟอร์มสร้าง "สำนวนแยกฟ้องใหม่" ที่เชื่อมโยงกับสำนวนแรก
+  const handleCreateSeveredCase = (parentCase: AppealCase) => {
+    if (!canEdit) {
+      showToast('เฉพาะแอดมินหรือผู้ร่วมแก้ไขเท่านั้นที่สามารถสร้างสำนวนแยกฟ้องใหม่ได้');
+      return;
+    }
+    const prefill = createSeveredCasePrefill(parentCase);
+    const todayStr = getTodayString();
+    setAddCaseInitialFilingDate(todayStr);
+    setAddCaseInitialPrefill({
+      ...prefill,
+      filingDate: todayStr,
+    });
+    setIsAddCaseOpen(true);
   };
 
   // Reopen Case if marked complete by mistake
@@ -3420,6 +3677,181 @@ export default function App() {
     showToast(`ลบรายชื่อ "${prosecutor.fullName}" ออกจากระบบแล้ว`);
   };
 
+  const handleSaveLegalOfficer = async (input: {
+    id?: string;
+    fullName: string;
+    shortName?: string;
+    position?: string;
+  }): Promise<LegalOfficerProfile> => {
+    const cleanFullName = input.fullName.trim();
+    const existingById = input.id ? legalOfficers.find((p) => p.id === input.id) : undefined;
+    const existingByName = !existingById
+      ? legalOfficers.find((p) => p.fullName.trim().toLowerCase() === cleanFullName.toLowerCase())
+      : undefined;
+    const target = existingById || existingByName;
+    const now = new Date().toISOString();
+    const isNew = !target;
+
+    const cleanShortName =
+      input.shortName !== undefined
+        ? input.shortName.trim() || undefined
+        : target?.shortName || suggestShortNameFromFullName(cleanFullName) || undefined;
+
+    const cleanPosition =
+      input.position !== undefined ? input.position.trim() || undefined : target?.position;
+
+    const actorName = isPinAdmin
+      ? 'ผู้ดูแลระบบ (Admin PIN)'
+      : isPinAppealOfficer
+        ? 'เจ้าหน้าที่คุมอุทธรณ์ (PIN)'
+        : user?.displayName || user?.email || 'ผู้ใช้งาน';
+
+    const profile: LegalOfficerProfile = {
+      id: target?.id || generateLegalOfficerId(),
+      fullName: cleanFullName,
+      shortName: cleanShortName,
+      position: cleanPosition,
+      createdBy: target?.createdBy || actorName,
+      createdAt: target?.createdAt || now,
+      updatedAt: now,
+    };
+
+    try {
+      await saveLegalOfficerToFirestore(profile);
+    } catch (err) {
+      console.warn('Firestore save legal officer fallback to local:', err);
+    }
+
+    setLegalOfficers((prev) => {
+      const filtered = prev.filter((p) => p.id !== profile.id);
+      const next = [profile, ...filtered].sort((a, b) => a.fullName.localeCompare(b.fullName, 'th'));
+      saveLegalOfficersToLocal(next);
+      return next;
+    });
+
+    logAction(
+      'legal_officer_added',
+      isNew ? 'เพิ่มชื่อนิติกรในระบบ' : 'แก้ไขข้อมูลนิติกรในระบบ',
+      profile.fullName,
+      `${isNew ? 'เพิ่มรายชื่อนิติกร' : 'อัปเดตข้อมูลนิติกร'} "${profile.fullName}"${profile.shortName ? ` (ชื่อย่อ: ${profile.shortName})` : ''}`,
+      { legalOfficerId: profile.id, shortName: profile.shortName || '' },
+      profile.id
+    );
+
+    showToast(
+      isNew
+        ? `เพิ่มรายชื่อนิติกร "${profile.fullName}"${profile.shortName ? ` (ย่อ: ${profile.shortName})` : ''} เข้าระบบแล้ว`
+        : `อัปเดตข้อมูลนิติกร "${profile.fullName}" เรียบร้อยแล้ว`
+    );
+
+    return profile;
+  };
+
+  const handleDeleteLegalOfficer = async (officer: LegalOfficerProfile) => {
+    try {
+      await deleteLegalOfficerFromFirestore(officer.id);
+    } catch (err) {
+      console.warn('Firestore delete legal officer fallback to local:', err);
+    }
+
+    setLegalOfficers((prev) => {
+      const next = prev.filter((p) => p.id !== officer.id);
+      saveLegalOfficersToLocal(next);
+      return next;
+    });
+
+    logAction(
+      'legal_officer_deleted',
+      'ลบชื่อนิติกรออกจากระบบ',
+      officer.fullName,
+      `ลบรายชื่อนิติกร "${officer.fullName}"${officer.shortName ? ` (ชื่อย่อ: ${officer.shortName})` : ''} ออกจากระบบ`,
+      { legalOfficerId: officer.id },
+      officer.id
+    );
+
+    showToast(`ลบรายชื่อนิติกร "${officer.fullName}" ออกจากระบบแล้ว`);
+  };
+
+  const handleSaveDailyFilingTarget = async (filingDate: string, expectedCount: number | null) => {
+    if (!canEdit) {
+      showToast('เฉพาะแอดมินหรือผู้ร่วมแก้ไขเท่านั้นที่สามารถกำหนดยอดสำนวนประจำวันได้');
+      return;
+    }
+    const cleanDate = (filingDate || '').trim();
+    if (!isValidFilingDateStr(cleanDate)) return;
+
+    const actorName = isPinAdmin
+      ? 'ผู้ดูแลระบบ (Admin PIN)'
+      : isPinAppealOfficer
+        ? 'เจ้าหน้าที่คุมอุทธรณ์ (PIN)'
+        : user?.displayName || user?.email || 'ผู้ใช้งาน';
+    const now = new Date().toISOString();
+
+    if (expectedCount === null || expectedCount <= 0) {
+      try {
+        await deleteDailyFilingTargetFromFirestore(cleanDate);
+      } catch (err) {
+        console.warn('Firestore delete daily filing target fallback to local:', err);
+      }
+      setDailyFilingTargets((prev) => {
+        const next = prev.filter((t) => t.filingDate !== cleanDate);
+        saveDailyFilingTargetsToLocal(next);
+        return next;
+      });
+      logAction(
+        'daily_filing_target_updated',
+        'ล้างยอดปริมาณสำนวนประจำวัน',
+        `วันที่ฟ้อง ${formatThaiDate(cleanDate)}`,
+        `ล้างเป้าหมายปริมาณสำนวนที่ฟ้องในวันที่ ${formatThaiDate(cleanDate)}`,
+        { filingDate: cleanDate },
+        cleanDate
+      );
+      showToast(`ล้างยอดปริมาณสำนวนวันที่ ${formatThaiDate(cleanDate, { short: true })} แล้ว`);
+      return;
+    }
+
+    const clamped = Math.max(1, Math.min(500, Math.round(expectedCount)));
+    const targetRecord: DailyFilingTarget = {
+      filingDate: cleanDate,
+      expectedCount: clamped,
+      updatedBy: actorName,
+      updatedAt: now,
+    };
+
+    try {
+      await saveDailyFilingTargetToFirestore(targetRecord);
+    } catch (err) {
+      console.warn('Firestore save daily filing target fallback to local:', err);
+    }
+
+    setDailyFilingTargets((prev) => {
+      const filtered = prev.filter((t) => t.filingDate !== cleanDate);
+      const next = [targetRecord, ...filtered].sort((a, b) => b.filingDate.localeCompare(a.filingDate));
+      saveDailyFilingTargetsToLocal(next);
+      return next;
+    });
+
+    const actualOnDate = cases.filter((c) => (c.filingDate || '').trim() === cleanDate).length;
+    logAction(
+      'daily_filing_target_updated',
+      'กำหนดปริมาณสำนวนประจำวัน',
+      `วันที่ฟ้อง ${formatThaiDate(cleanDate)}`,
+      `ตั้งยอดปริมาณสำนวนที่ฟ้องวันที่ ${formatThaiDate(cleanDate)} เป็น ${clamped} สำนวน (กรอกแล้ว ${actualOnDate} สำนวน)`,
+      { filingDate: cleanDate, newValue: String(clamped) },
+      cleanDate
+    );
+
+    if (actualOnDate < clamped) {
+      showToast(
+        `บันทึกยอดวันที่ ${formatThaiDate(cleanDate, { short: true })} เป็น ${clamped} สำนวน (⚠️ ยังกรอกไม่ครบ ขาดอีก ${clamped - actualOnDate} สำนวน)`
+      );
+    } else {
+      showToast(
+        `บันทึกยอดวันที่ ${formatThaiDate(cleanDate, { short: true })} เป็น ${clamped} สำนวน (กรอกแล้ว ${actualOnDate} สำนวน)`
+      );
+    }
+  };
+
   hasBlockingModalOpenRef.current = Boolean(
     authInitializing ||
       !user ||
@@ -3447,6 +3879,7 @@ export default function App() {
       monthlyPdfExportState.isOpen ||
       wordTemplateModalState.isOpen ||
       isProsecutorDirectoryOpen ||
+      isLegalOfficerDirectoryOpen ||
       confirmDialog.isOpen
   );
 
@@ -3607,6 +4040,8 @@ export default function App() {
         wordTemplatesCount={wordTemplates.length}
         onOpenProsecutors={() => setIsProsecutorDirectoryOpen(true)}
         prosecutorsCount={prosecutors.length}
+        onOpenLegalOfficers={() => setIsLegalOfficerDirectoryOpen(true)}
+        legalOfficersCount={legalOfficers.length}
       />
 
       {/* Main Container */}
@@ -3705,11 +4140,24 @@ export default function App() {
         {/* Urgent Impending Deadline Alert Banner */}
         <UrgentAlertBanner
           cases={cases}
+          dailyFilingTargets={dailyFilingTargets}
+          onAddNewCaseForDate={canEdit ? (dateStr) => {
+            setAddCaseInitialFilingDate(dateStr);
+            setIsAddCaseOpen(true);
+          } : undefined}
+          onJumpToFilingDate={(dateStr) => {
+            setAddCaseInitialFilingDate(dateStr);
+            setActiveTab('filing_date');
+          }}
+          onSaveDailyFilingTarget={canEdit ? handleSaveDailyFilingTarget : undefined}
           onViewCaseDetail={(caseItem) => setSelectedCaseForDetail(caseItem)}
           onMarkComplete={(caseItem) => setSelectedCaseForComplete(caseItem)}
           onExtendDeadline={(caseItem) => setSelectedCaseForExtend(caseItem)}
           onConfirmNoAppeal={handleConfirmNoAppeal}
           onConfirmJudgmentDateGap={handleConfirmJudgmentDateGap}
+          onMarkSeveredCompleted={(canEdit || canComplete) ? handleMarkSeveredCompleted : undefined}
+          onCreateSeveredCase={canEdit ? handleCreateSeveredCase : undefined}
+          onConfirmCourtOrderedSplit={(canEdit || canComplete) ? handleConfirmCourtOrderedSplit : undefined}
           onDismissSeveredAlert={handleDismissSeveredAlert}
           onSubmitToDuty={handleToggleSubmitToDuty}
           onSyncCalendar={handleSyncCalendarSingle}
@@ -4005,6 +4453,7 @@ export default function App() {
             onOpenAppointmentModal={(caseItem) => setSelectedCaseForAppointment(caseItem)}
             onDeleteCase={handleDeleteCase}
             onAddNewCase={() => setIsAddCaseOpen(true)}
+            onCreateSeveredCase={canEdit ? handleCreateSeveredCase : undefined}
             onOpenCourtPetition={(caseItem) => setSelectedCaseForCourtPetition({ caseItem })}
             onOpenWordTemplateExport={(caseItem) => handleOpenWordTemplateModal(caseItem, 'export')}
             onQuickChangeRequisitionStatus={handleQuickChangeRequisitionStatus}
@@ -4066,6 +4515,10 @@ export default function App() {
             }}
             onOpenSubmitToDuty={handleToggleSubmitToDuty}
             onToggleTemporaryDischarge={handleToggleTemporaryDischarge}
+            onMarkSeveredCompleted={(canEdit || canComplete) ? handleMarkSeveredCompleted : undefined}
+            onCreateSeveredCase={canEdit ? handleCreateSeveredCase : undefined}
+            dailyFilingTargets={dailyFilingTargets}
+            onSaveDailyFilingTarget={canEdit ? handleSaveDailyFilingTarget : undefined}
             onToast={showToast}
           />
         )}
@@ -4192,10 +4645,12 @@ export default function App() {
           onClose={() => {
             setIsAddCaseOpen(false);
             setAddCaseInitialResponsiblePerson(undefined);
+            setAddCaseInitialPrefill(undefined);
           }}
           onSave={handleSaveNewCase}
           initialFilingDate={addCaseInitialFilingDate}
           initialResponsiblePerson={addCaseInitialResponsiblePerson}
+          initialPrefillCase={addCaseInitialPrefill}
           suggestedDutyOfficer={todayDutyOfficer}
           dutyRosters={dutyRosters}
           hasSheetConnected={!!sheetConfig}
@@ -4204,6 +4659,8 @@ export default function App() {
           onSaveProsecutor={(canEdit || canComplete) ? handleSaveProsecutor : undefined}
           onDeleteProsecutor={(canEdit || canComplete) ? handleDeleteProsecutor : undefined}
           onOpenProsecutorDirectory={() => setIsProsecutorDirectoryOpen(true)}
+          dailyFilingTargets={dailyFilingTargets}
+          onSaveDailyFilingTarget={canEdit ? handleSaveDailyFilingTarget : undefined}
         />
       )}
 
@@ -4506,6 +4963,11 @@ export default function App() {
         onSaveProsecutor={handleSaveProsecutor}
         onDeleteProsecutor={handleDeleteProsecutor}
         onOpenProsecutorDirectory={() => setIsProsecutorDirectoryOpen(true)}
+        legalOfficers={legalOfficers}
+        canManageLegalOfficers={canEdit || canComplete}
+        onSaveLegalOfficer={handleSaveLegalOfficer}
+        onDeleteLegalOfficer={handleDeleteLegalOfficer}
+        onOpenLegalOfficerDirectory={() => setIsLegalOfficerDirectoryOpen(true)}
         onToast={showToast}
       />
 
@@ -4518,6 +4980,17 @@ export default function App() {
         canManage={canEdit || canComplete}
         onSaveProsecutor={handleSaveProsecutor}
         onDeleteProsecutor={handleDeleteProsecutor}
+        onToast={showToast}
+      />
+
+      <LegalOfficerDirectoryModal
+        isOpen={isLegalOfficerDirectoryOpen}
+        onClose={() => setIsLegalOfficerDirectoryOpen(false)}
+        legalOfficers={legalOfficers}
+        dutyRosters={dutyRosters}
+        canManage={canEdit || canComplete}
+        onSaveLegalOfficer={handleSaveLegalOfficer}
+        onDeleteLegalOfficer={handleDeleteLegalOfficer}
         onToast={showToast}
       />
 
@@ -4547,6 +5020,7 @@ export default function App() {
         initialProsecutor={monthlyPdfExportState.prosecutorName}
         onToast={showToast}
       />
+      <OfflineIndicator />
     </div>
   );
 }

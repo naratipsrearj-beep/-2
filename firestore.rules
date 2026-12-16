@@ -112,6 +112,54 @@ service cloud.firestore {
       allow delete: if true;
     }
 
+    // System Legal Officer Directory collection
+    function isValidLegalOfficer(data, legalOfficerId) {
+      return legalOfficerId is string && legalOfficerId.size() >= 3 && legalOfficerId.size() <= 128
+        && legalOfficerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.keys().hasAll(['id', 'fullName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'shortName', 'position', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == legalOfficerId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160
+        && (!('shortName' in data) || (data.shortName is string && data.shortName.size() <= 40))
+        && (!('position' in data) || (data.position is string && data.position.size() <= 140))
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 140))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /legal_officers/{legalOfficerId} {
+      allow read: if true;
+      allow create, update: if isValidLegalOfficer(request.resource.data, legalOfficerId);
+      allow delete: if true;
+    }
+
+    // Daily Filing Volume Targets collection
+    function isValidDailyFilingDateId(filingDate) {
+      return filingDate is string
+        && filingDate.size() == 10
+        && filingDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDailyFilingTarget(data, filingDate) {
+      return isValidDailyFilingDateId(filingDate)
+        && data.keys().hasAll(['filingDate', 'expectedCount', 'updatedAt'])
+        && data.keys().hasOnly([
+          'filingDate', 'expectedCount', 'updatedBy', 'updatedAt'
+        ])
+        && data.filingDate is string && data.filingDate == filingDate
+        && data.expectedCount is int && data.expectedCount >= 1 && data.expectedCount <= 500
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 140))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /daily_filing_targets/{filingDate} {
+      allow read: if true;
+      allow create, update: if isValidDailyFilingTarget(request.resource.data, filingDate);
+      allow delete: if isValidDailyFilingDateId(filingDate);
+    }
+
     // Default deny all other paths
     match /{document=**} {
       allow read, write: if false;

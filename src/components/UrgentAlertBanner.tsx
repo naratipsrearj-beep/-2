@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Clock, CheckCircle, Calendar, ArrowRight, ShieldAlert, Sparkles, Mail, Send, Truck, Edit3, Shield, Scale, Users, Check, Eye, Copy, ChevronDown, ChevronUp, BellOff } from 'lucide-react';
-import { AppealCase } from '../types/appeal';
+import { AlertTriangle, Clock, CheckCircle, Calendar, ArrowRight, ShieldAlert, Sparkles, Mail, Send, Truck, Edit3, Shield, Scale, Users, Check, Eye, Copy, ChevronDown, ChevronUp, BellOff, PlusCircle, BarChart3 } from 'lucide-react';
+import { AppealCase, DailyFilingTarget } from '../types/appeal';
 import { getDaysRemaining, getAppealUrgency, formatThaiDate, isKunchartCompletedPendingNoAppealAlert, getSeveredFilingAlertInfo, hasCaseFilingAfterJudgmentAnomaly, hasCaseJudgmentDelayedAfterFiling } from '../utils/dateUtils';
 import {
   getRequisitionStatus,
@@ -12,9 +12,16 @@ import {
   getSeveredNotePendingDutyAlertInfo,
 } from '../utils/appointmentUtils';
 import { findDuplicateCases, DuplicateFieldType, DUPLICATE_FIELD_ORDER, DUPLICATE_FIELD_META } from '../utils/duplicateCaseUtils';
+import { getIncompleteDailyFilingAlerts } from '../utils/dailyFilingTargetUtils';
+import { buildLinkedCasesMap } from '../utils/linkedCaseUtils';
+import { getSeveredFirstCasesUnderAppealControl } from '../utils/severedAppealUtils';
 
 interface UrgentAlertBannerProps {
   cases: AppealCase[];
+  dailyFilingTargets?: DailyFilingTarget[];
+  onAddNewCaseForDate?: (dateStr: string) => void;
+  onJumpToFilingDate?: (dateStr: string) => void;
+  onSaveDailyFilingTarget?: (filingDate: string, expectedCount: number | null) => Promise<void> | void;
   onViewCaseDetail?: (caseItem: AppealCase) => void;
   onMarkComplete?: (caseItem: AppealCase) => void;
   onExtendDeadline?: (caseItem: AppealCase) => void;
@@ -29,6 +36,7 @@ interface UrgentAlertBannerProps {
   onRecordJudgment?: (caseItem: AppealCase) => void;
   onMarkSeveredCompleted?: (caseItem: AppealCase, newBlackNo?: string) => void;
   onCreateSeveredCase?: (parentCase: AppealCase) => void;
+  onConfirmCourtOrderedSplit?: (caseItem: AppealCase) => void;
   onSubmitToDuty?: (caseItem: AppealCase) => void;
   onDismissSeveredAlert?: (caseId: string) => void;
 }
@@ -148,6 +156,10 @@ const DocketNumbersStrip: React.FC<DocketNumbersStripProps> = ({
 
 export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
   cases,
+  dailyFilingTargets = [],
+  onAddNewCaseForDate,
+  onJumpToFilingDate,
+  onSaveDailyFilingTarget,
   onViewCaseDetail,
   onMarkComplete,
   onExtendDeadline,
@@ -162,14 +174,30 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
   onRecordJudgment,
   onMarkSeveredCompleted,
   onCreateSeveredCase,
+  onConfirmCourtOrderedSplit,
   onSubmitToDuty,
   onDismissSeveredAlert,
 }) => {
+  const incompleteDailyFilingAlerts = useMemo(
+    () => getIncompleteDailyFilingAlerts(cases, dailyFilingTargets),
+    [cases, dailyFilingTargets]
+  );
   // สำนวนเฉพาะของ อ.กุลชาติ: หากกดเสร็จสิ้นแล้ว ก็ยังให้เตือนตอนก่อนครบอุทธรณ์ 5 วันอยู่
   // จนกว่าจะกดยืนยันว่าสำนวนไม่อุทธรณ์แล้ว
   const kunchartPendingCases = cases
     .filter((c) => isKunchartCompletedPendingNoAppealAlert(c))
     .sort((a, b) => getDaysRemaining(a) - getDaysRemaining(b));
+
+  // คดีแยกฟ้องที่สำนวนแรก (จำเลยที่รับสารภาพ) ยังอยู่ระหว่างคุมอุทธรณ์
+  // แยกจากสถานะ "แยกฟ้องเสร็จแล้ว" เด็ดขาด เพื่อป้องกันสำนวนแรกขาดอุทธรณ์
+  const severedFirstCasesUnderAppeal = useMemo(
+    () => getSeveredFirstCasesUnderAppealControl(cases, new Date(), buildLinkedCasesMap(cases)),
+    [cases]
+  );
+  const [showAllSeveredFirstAppeal, setShowAllSeveredFirstAppeal] = useState(false);
+  const visibleSeveredFirstAppealCases = showAllSeveredFirstAppeal
+    ? severedFirstCasesUnderAppeal
+    : severedFirstCasesUnderAppeal.slice(0, 6);
 
   // สำนวนที่ต้องเตือนแยกฟ้องภายใน 7 วัน (กรณีจำเลยรับสารภาพ และมีกรณีจำเลยหลายคน บางคนปฏิเสธ หรือมีคำสั่งแยกฟ้อง)
   const pendingSeveredAlertCases = cases
@@ -297,9 +325,11 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
       : duplicateCheck.byField[duplicateFieldFilter].length;
 
   if (
+    incompleteDailyFilingAlerts.length === 0 &&
     filingAfterJudgmentAnomalyCases.length === 0 &&
     delayedJudgmentAfterFilingCases.length === 0 &&
     duplicateCheck.groups.length === 0 &&
+    severedFirstCasesUnderAppeal.length === 0 &&
     urgentCases.length === 0 &&
     pendingRequisitionCasesWithAlert.length === 0 &&
     pendingUnspecifiedAlertCases.length === 0 &&
@@ -339,6 +369,98 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
 
   return (
     <div className="space-y-4 mb-6">
+      {/* -2. แจ้งเตือนยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ */}
+      {incompleteDailyFilingAlerts.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-2 border-amber-500 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-amber-300/80 gap-2">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base sm:text-lg text-amber-950 font-['Prompt'] tabular-nums">
+                  ⚠️ ยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ ({incompleteDailyFilingAlerts.length} วัน)
+                </h3>
+                <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
+                  จำนวนสำนวนที่บันทึกในระบบยังไม่ครบตามยอดปริมาณสำนวนที่กำหนดไว้สำหรับวันยื่นฟ้อง กรุณาเพิ่มสำนวนให้ครบหรือปรับยอดประจำวัน
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-3.5">
+            {incompleteDailyFilingAlerts.map((alertItem) => (
+              <div
+                key={alertItem.filingDate}
+                className="rounded-xl p-3.5 border border-amber-300 bg-white shadow-2xs flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900 text-sm font-['Prompt']">
+                        วันที่ฟ้อง {formatThaiDate(alertItem.filingDate, { short: false })}
+                      </div>
+                      <div className="text-[11px] text-rose-700 font-bold mt-0.5 tabular-nums">
+                        ยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ (ขาดอีก {alertItem.remainingCount} สำนวน)
+                      </div>
+                    </div>
+                    <span className="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950 border border-amber-300 tabular-nums shrink-0">
+                      {alertItem.actualCount}/{alertItem.expectedCount}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                      <div
+                        className="h-full bg-amber-500 transition-all duration-300"
+                        style={{ width: `${alertItem.percent}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 tabular-nums">
+                      <span>กรอกแล้ว {alertItem.actualCount} สำนวน</span>
+                      <span>ยอดวันนั้น {alertItem.expectedCount} สำนวน</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {onAddNewCaseForDate && (
+                    <button
+                      type="button"
+                      onClick={() => onAddNewCaseForDate(alertItem.filingDate)}
+                      className="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>+ เพิ่มสำนวนวันนั้น</span>
+                    </button>
+                  )}
+                  {onJumpToFilingDate && (
+                    <button
+                      type="button"
+                      onClick={() => onJumpToFilingDate(alertItem.filingDate)}
+                      className="bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-semibold text-xs py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>ดูวันนั้น</span>
+                    </button>
+                  )}
+                  {onSaveDailyFilingTarget && alertItem.actualCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void onSaveDailyFilingTarget(alertItem.filingDate, alertItem.actualCount)}
+                      className="text-[11px] text-slate-500 hover:text-slate-800 hover:bg-slate-100 px-2 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap"
+                      title={`ปรับยอดวันนั้นให้เท่ากับที่กรอกแล้ว (${alertItem.actualCount} สำนวน)`}
+                    >
+                      ปรับครบ ({alertItem.actualCount})
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* -1. แจ้งเตือนข้อมูลวันที่ผิดปกติ: วันที่ฟ้องเกิดหลังวันพิพากษา (จะพิพากษาก่อนฟ้องไม่ได้) */}
       {filingAfterJudgmentAnomalyCases.length > 0 && (
         <div className="bg-cyan-950 text-white rounded-2xl p-4 sm:p-5 shadow-md border-2 border-cyan-400">
@@ -744,20 +866,20 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
         </div>
       )}
 
-      {/* -0.2 แจ้งเตือนสำนวนที่ช่องหมายเหตุระบุ "สำนวนแยกฟ้อง" / "แยกฟ้อง" และยังไม่เสนอเวรชี้ (เตือนภายใน 5 วัน) */}
+      {/* -0.2 แจ้งเตือนตรวจสอบเบื้องต้น: สำนวนที่ช่องหมายเหตุระบุ "ระวังแยกฟ้อง" / "สำนวนแยกฟ้อง" / "แยกฟ้อง" */}
       {pendingSeveredNoteDutyCases.length > 0 && (
         <div className="bg-sky-50/95 border-2 border-sky-500 rounded-2xl p-4 sm:p-5 shadow-sm transition-all">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-sky-200 gap-2">
             <div className="flex items-start sm:items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <Send className="w-5 h-5" />
+                <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="font-bold text-base sm:text-lg text-sky-950 font-['Prompt'] tabular-nums">
-                  แจ้งเตือนสำนวนแยกฟ้องรอเสนอเวรชี้ (ภายใน 5 วัน): พบ {pendingSeveredNoteDutyCases.length} สำนวน
+                  🔍 เตือนตรวจสอบเบื้องต้น: สำนวนที่อาจมีการแยกฟ้อง ({pendingSeveredNoteDutyCases.length} สำนวน)
                 </h3>
                 <p className="text-xs text-sky-900 mt-0.5 leading-relaxed">
-                  ตรวจพบคำว่า <strong>"สำนวนแยกฟ้อง"</strong> หรือ <strong>"แยกฟ้อง"</strong> ในช่องหมายเหตุ และยังไม่ได้กดเสนอเวรชี้ กรุณาเสนอเวรชี้ภายใน 5 วัน (ระบบจะหยุดเตือนทันทีเมื่อกดเสนอเวรชี้)
+                  ตรวจพบคำว่า <strong>"ระวังแยกฟ้อง"</strong> หรือ <strong>"แยกฟ้อง"</strong> ในช่องหมายเหตุ — โปรดตรวจสอบเบื้องต้นว่า <strong>ศาลมีคำสั่งให้แยกฟ้องหรือไม่</strong> (หากศาลสั่งแยกฟ้องให้กดเปิดเตือนแยกฟ้อง และเมื่อฟ้องสำนวนที่แยกฟ้องให้เลือกเพิ่มใน <em>เพิ่มสำนวนฟ้องประจำวัน</em> ส่วนหากศาลไม่ได้สั่งแยกฟ้องให้กดหยุดเตือนเพื่อกันผิดพลาด)
                 </p>
               </div>
             </div>
@@ -809,8 +931,10 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
 
                     <div className="bg-sky-50/90 border border-sky-200 rounded-lg p-2.5 text-xs space-y-1 tabular-nums">
                       <div className="flex items-start justify-between gap-2 text-[11px]">
-                        <span className="text-sky-900 shrink-0 font-semibold">หมายเหตุ:</span>
-                        <span className="font-medium text-slate-900 text-right break-words line-clamp-2" title={caseItem.notes}>
+                        <span className="text-sky-900 shrink-0 font-semibold">
+                          หมายเหตุ (พบ "{alertInfo.matchedKeyword}"):
+                        </span>
+                        <span className="font-semibold text-slate-900 text-right break-words line-clamp-2" title={caseItem.notes}>
                           {caseItem.notes}
                         </span>
                       </div>
@@ -820,31 +944,51 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                           {alertInfo.baseDate ? formatThaiDate(alertInfo.baseDate) : '-'}
                         </span>
                       </div>
-                      {alertInfo.deadlineDate && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sky-900">ครบกำหนดเสนอเวรชี้ 5 วัน:</span>
-                          <span className={`font-bold ${isOverdue ? 'text-rose-700' : 'text-sky-900'}`}>
-                            {formatThaiDate(alertInfo.deadlineDate)}
-                          </span>
-                        </div>
-                      )}
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-sky-900">สถานะเวรชี้:</span>
+                        <span className={`font-bold ${caseItem.isSubmittedToDuty ? 'text-emerald-700' : 'text-slate-600'}`}>
+                          {caseItem.isSubmittedToDuty ? '✓ เสนอเวรชี้แล้ว' : 'ยังไม่เสนอเวรชี้'}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
                   <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                    {onSubmitToDuty && (
+                    {onConfirmCourtOrderedSplit && (
                       <button
                         type="button"
-                        onClick={() => onSubmitToDuty(caseItem)}
-                        className="w-full bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        title="กดเสนอเวรชี้ทันทีเพื่อหยุดการแจ้งเตือนสำหรับสำนวนนี้"
+                        onClick={() => onConfirmCourtOrderedSplit(caseItem)}
+                        className="w-full bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        title="ยืนยันว่าศาลมีคำสั่งให้แยกฟ้อง — เปิดการเตือนแยกฟ้อง 7 วัน และคุมอุทธรณ์สำนวนแรก"
                       >
-                        <Send className="w-3.5 h-3.5 shrink-0" />
-                        <span>เสนอเวรชี้ทันที (หยุดเตือน)</span>
+                        <Scale className="w-3.5 h-3.5 shrink-0" />
+                        <span>⚖️ ศาลสั่งแยกฟ้อง (เปิดเตือนแยกฟ้อง 7 วัน)</span>
                       </button>
                     )}
-                    {(onViewCaseDetail || onEditCase) && (
-                      <div className="flex items-center gap-1.5">
+                    {onCreateSeveredCase && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateSeveredCase(caseItem)}
+                        className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs py-1.5 px-3 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        title="เปิดหน้าเพิ่มสำนวนคดีที่ฟ้องประจำวันในโหมดสำนวนแยกฟ้อง โดยเชื่อมโยงกับสำนวนนี้ทันที"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>➕ เพิ่มสำนวนแยกฟ้อง (ฟ้องประจำวัน)</span>
+                      </button>
+                    )}
+                    {onDismissSeveredAlert && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissSeveredAlert(caseItem.id)}
+                        className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-[11px] py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        title="ตรวจสอบเบื้องต้นแล้วพบว่าศาลไม่ได้สั่งแยกฟ้อง — หยุดแจ้งเตือน"
+                      >
+                        <BellOff className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>✓ ตรวจสอบแล้ว • ศาลไม่ได้สั่งแยกฟ้อง (หยุดเตือน)</span>
+                      </button>
+                    )}
+                    {(onViewCaseDetail || onEditCase || (onSubmitToDuty && !caseItem.isSubmittedToDuty)) && (
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {onViewCaseDetail && (
                           <button
                             type="button"
@@ -867,18 +1011,18 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                             <span>แก้ไข</span>
                           </button>
                         )}
+                        {onSubmitToDuty && !caseItem.isSubmittedToDuty && (
+                          <button
+                            type="button"
+                            onClick={() => onSubmitToDuty(caseItem)}
+                            className="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 font-semibold text-xs py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                            title="บันทึกเสนอเวรชี้"
+                          >
+                            <Send className="w-3.5 h-3.5 shrink-0" />
+                            <span>เสนอเวรชี้</span>
+                          </button>
+                        )}
                       </div>
-                    )}
-                    {onDismissSeveredAlert && (
-                      <button
-                        type="button"
-                        onClick={() => onDismissSeveredAlert(caseItem.id)}
-                        className="w-full bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-300 font-semibold text-[11px] py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        title="หยุดการแจ้งเตือนสำหรับสำนวนนี้ เนื่องจากศาลไม่ได้สั่งแยกฟ้อง"
-                      >
-                        <BellOff className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span>หยุดเตือน (ศาลไม่ได้สั่งแยกฟ้อง)</span>
-                      </button>
                     )}
                   </div>
                 </div>
@@ -901,7 +1045,257 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                 ) : (
                   <>
                     <ChevronDown className="w-4 h-4" />
-                    <span>แสดงสำนวนแยกฟ้องรอเสนอเวรชี้ทั้งหมด ({pendingSeveredNoteDutyCases.length} สำนวน)</span>
+                    <span>แสดงสำนวนรอตรวจแยกฟ้องทั้งหมด ({pendingSeveredNoteDutyCases.length} สำนวน)</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 0-A. หมวดเตือนเฉพาะ: คดีแยกฟ้องที่สำนวนแรกยังอยู่ระหว่างคุมอุทธรณ์ */}
+      {severedFirstCasesUnderAppeal.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 via-yellow-50/90 to-purple-50 border-2 border-amber-500 rounded-2xl p-4 sm:p-5 shadow-md transition-all animate-in fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-amber-300/80 gap-2">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Scale className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-bold text-base sm:text-lg text-amber-950 font-['Prompt'] tabular-nums">
+                    ⚖️ คดีแยกฟ้องที่สำนวนแรกยังอยู่ระหว่างคุมอุทธรณ์ ({severedFirstCasesUnderAppeal.length} สำนวน)
+                  </h3>
+                  <span className="bg-purple-700 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-2xs">
+                    ติดตามคู่ 2 เส้นทาง • แยกจากสถานะแยกฟ้องเสร็จเด็ดขาด
+                  </span>
+                </div>
+                <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
+                  แม้ยื่นแยกฟ้องจำเลยที่ปฏิเสธเสร็จแล้ว <strong>สำนวนแรก (จำเลยที่รับสารภาพ)</strong> ยังคงถูกคุมอุทธรณ์อยู่ที่นี่จนกว่าจะยื่นอุทธรณ์/มีคำสั่งยุติและกดเสร็จสิ้นสำนวนแรก
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-3.5">
+            {visibleSeveredFirstAppealCases.map((item) => {
+              const {
+                caseItem,
+                isSplitCompleted,
+                splitCompletedDate,
+                splitNewBlackCaseNo,
+                splitAlertInfo,
+                hasJudgmentOrDeadline,
+                effectiveAppealDeadline,
+                riskLevel,
+                appealStatusLabel,
+                appealDetailMessage,
+              } = item;
+
+              const isUrgentFirstCase =
+                riskLevel === 'overdue' ||
+                riskLevel === 'critical' ||
+                riskLevel === 'missing_judgment';
+
+              const cardBorderClass =
+                riskLevel === 'overdue'
+                  ? 'border-rose-500 ring-2 ring-rose-300/60 bg-white'
+                  : riskLevel === 'critical' || riskLevel === 'missing_judgment'
+                  ? 'border-amber-500 ring-1 ring-amber-300/60 bg-white'
+                  : 'border-amber-300 bg-white';
+
+              const firstCaseBadgeClass =
+                riskLevel === 'overdue'
+                  ? 'bg-rose-600 text-white border-rose-700 animate-pulse'
+                  : riskLevel === 'critical'
+                  ? 'bg-rose-100 text-rose-900 border-rose-400 animate-pulse'
+                  : riskLevel === 'missing_judgment'
+                  ? 'bg-orange-100 text-orange-950 border-orange-400 animate-pulse'
+                  : riskLevel === 'warning'
+                  ? 'bg-amber-100 text-amber-950 border-amber-400'
+                  : 'bg-sky-100 text-sky-900 border-sky-300';
+
+              return (
+                <div
+                  key={caseItem.id}
+                  className={`rounded-xl p-3.5 border shadow-2xs flex flex-col justify-between gap-2.5 transition hover:shadow-md ${cardBorderClass}`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-slate-900 text-sm font-['Prompt'] tabular-nums">
+                            ดำ {caseItem.blackCaseNo}
+                          </span>
+                          {caseItem.redCaseNo && (
+                            <span className="text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded">
+                              แดง {caseItem.redCaseNo}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                          👔 {caseItem.responsiblePerson || 'รอกำหนด'} · 📍 {caseItem.court}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${firstCaseBadgeClass}`}
+                      >
+                        {appealStatusLabel}
+                      </span>
+                    </div>
+
+                    <DocketNumbersStrip caseItem={caseItem} variant="light" />
+
+                    {/* สายที่ 1: สำนวนแรก (จำเลยที่รับสารภาพ) */}
+                    <div
+                      className={`rounded-lg p-2.5 border text-xs space-y-1 ${
+                        isUrgentFirstCase
+                          ? 'bg-rose-50/80 border-rose-200 text-rose-950'
+                          : 'bg-amber-50/80 border-amber-200 text-amber-950'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <span className="font-bold text-[11px]">
+                          🟡 สายที่ 1 • สำนวนแรก (รับสารภาพ)
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
+                            caseItem.isSubmittedToDuty
+                              ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                              : 'bg-slate-100 text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          {caseItem.isSubmittedToDuty ? '✓ เสนอเวรชี้แล้ว' : '⏳ ยังไม่เสนอเวรชี้'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-medium">
+                        จำเลยรับสารภาพ: <span className="font-bold">{caseItem.confessedDefendants || caseItem.defendant || '-'}</span>
+                      </div>
+                      <p className="text-[11px] leading-snug opacity-90">{appealDetailMessage}</p>
+                      {effectiveAppealDeadline && (
+                        <div className="text-[11px] font-bold text-rose-800 pt-0.5 tabular-nums">
+                          ครบอุทธรณ์สำนวนแรก: {formatThaiDate(effectiveAppealDeadline)}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* สายที่ 2: ฝั่งแยกฟ้องจำเลยที่ปฏิเสธ */}
+                    <div className="rounded-lg p-2 bg-purple-50/90 border border-purple-200 text-[11px] text-purple-950 space-y-1">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <span className="font-bold">✂️ สายที่ 2 • แยกฟ้องจำเลยที่ปฏิเสธ</span>
+                        {isSplitCompleted ? (
+                          <span className="text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 px-1.5 py-0.2 rounded-full">
+                            ✅ แยกฟ้องเสร็จแล้ว
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold bg-purple-200 text-purple-950 border border-purple-300 px-1.5 py-0.2 rounded-full">
+                            ⏳ {splitAlertInfo.alertBadgeText || 'รอแยกฟ้อง'}
+                          </span>
+                        )}
+                      </div>
+                      {caseItem.deniedDefendants && (
+                        <div className="truncate text-purple-900">
+                          จำเลยปฏิเสธ: <span className="font-semibold">{caseItem.deniedDefendants}</span>
+                        </div>
+                      )}
+                      {isSplitCompleted && (
+                        <div className="text-[10.5px] text-emerald-900 font-medium">
+                          {splitNewBlackCaseNo ? `สำนวนใหม่: ดำ ${splitNewBlackCaseNo}` : 'บันทึกยื่นแยกฟ้องแล้ว'}
+                          {splitCompletedDate ? ` (${formatThaiDate(splitCompletedDate)})` : ''}
+                          {' · '}
+                          <span className="text-amber-800 font-bold">สำนวนแรกยังคุมอุทธรณ์อยู่</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* ปุ่มดำเนินการ */}
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 flex-wrap">
+                    {onViewCaseDetail && (
+                      <button
+                        type="button"
+                        onClick={() => onViewCaseDetail(caseItem)}
+                        className="bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>ดูรายละเอียด</span>
+                      </button>
+                    )}
+                    {!hasJudgmentOrDeadline && onRecordJudgment && (
+                      <button
+                        type="button"
+                        onClick={() => onRecordJudgment(caseItem)}
+                        className="flex-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Scale className="w-3.5 h-3.5 shrink-0" />
+                        <span>ลงวันพิพากษาสำนวนแรก</span>
+                      </button>
+                    )}
+                    {!caseItem.isSubmittedToDuty && onSubmitToDuty && (
+                      <button
+                        type="button"
+                        onClick={() => onSubmitToDuty(caseItem)}
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>เสนอเวรชี้</span>
+                      </button>
+                    )}
+                    {!isSplitCompleted && onMarkSeveredCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkSeveredCompleted(caseItem)}
+                        className="bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        title="บันทึกเฉพาะว่ายื่นแยกฟ้องจำเลยที่ปฏิเสธเสร็จแล้ว (ไม่ปิดการคุมอุทธรณ์สำนวนแรก)"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        <span>แยกฟ้องเสร็จแล้ว</span>
+                      </button>
+                    )}
+                    {!isSplitCompleted && onCreateSeveredCase && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateSeveredCase(caseItem)}
+                        className="bg-purple-100 hover:bg-purple-200 text-purple-950 border border-purple-300 text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        title="เปิดหน้าเพิ่มสำนวนคดีที่ฟ้องประจำวันในโหมดสำนวนแยกฟ้อง"
+                      >
+                        <span>➕ เพิ่มสำนวนแยกฟ้อง (ฟ้องประจำวัน)</span>
+                      </button>
+                    )}
+                    {onMarkComplete && !caseItem.isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkComplete(caseItem)}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        title="ปิดการคุมอุทธรณ์ของสำนวนแรก (เมื่อยื่นอุทธรณ์หรือมีคำสั่งยุติสำนวนแรกแล้วเท่านั้น)"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>เสร็จสิ้นสำนวนแรก</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {severedFirstCasesUnderAppeal.length > 6 && (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllSeveredFirstAppeal((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-400 rounded-xl transition cursor-pointer whitespace-nowrap"
+              >
+                {showAllSeveredFirstAppeal ? (
+                  <>
+                    <ChevronUp className="w-4 h-4" />
+                    <span>ย่อรายการ (แสดง 6 สำนวนแรก)</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    <span>แสดงคดีแยกฟ้องที่สำนวนแรกคุมอุทธรณ์ทั้งหมด ({severedFirstCasesUnderAppeal.length} สำนวน)</span>
                   </>
                 )}
               </button>
@@ -1007,10 +1401,10 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                         type="button"
                         onClick={() => onMarkSeveredCompleted(caseItem)}
                         className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-2.5 rounded-lg shadow-xs transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap"
-                        title="บันทึกว่ายื่นแยกฟ้องเสร็จเรียบร้อยแล้ว"
+                        title="บันทึกเฉพาะว่าแยกฟ้องจำเลยที่ปฏิเสธเสร็จแล้ว (ไม่ปิดการคุมอุทธรณ์ของสำนวนแรก)"
                       >
                         <CheckCircle className="w-3.5 h-3.5" />
-                        <span>ยื่นแยกฟ้องแล้ว</span>
+                        <span>แยกฟ้องเสร็จแล้ว</span>
                       </button>
                     )}
                     {onCreateSeveredCase && (
@@ -1018,9 +1412,9 @@ export const UrgentAlertBanner: React.FC<UrgentAlertBannerProps> = ({
                         type="button"
                         onClick={() => onCreateSeveredCase(caseItem)}
                         className="bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold py-1.5 px-2.5 rounded-lg shadow-xs transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap"
-                        title="เปิดฟอร์มสร้างสำนวนแยกฟ้องที่เชื่อมโยงกับคดีนี้ทันที"
+                        title="เปิดฟอร์มเพิ่มสำนวนฟ้องประจำวันในโหมดสำนวนแยกฟ้องที่เชื่อมโยงกับคดีนี้ทันที"
                       >
-                        <span>➕ สร้างสำนวนแยกฟ้อง</span>
+                        <span>➕ เพิ่มสำนวนแยกฟ้อง (ฟ้องประจำวัน)</span>
                       </button>
                     )}
                     {onEditCase && (

@@ -124,6 +124,34 @@ export const CompleteModal: React.FC<CompleteModalProps> = ({
             )}
           </div>
 
+          {!caseItem.isSeveredCase &&
+            (caseItem.hasPartialDenial ||
+              caseItem.hasPendingSeveredFiling ||
+              caseItem.isSeveredFilingCompleted ||
+              Boolean(caseItem.severedNewBlackCaseNo)) && (
+              <div className="bg-purple-50 border-2 border-purple-300 rounded-xl p-3 text-xs text-purple-950 space-y-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-bold text-purple-900">
+                    ⚖️ คดีแยกฟ้อง (สำนวนแรก • จำเลยรับสารภาพ)
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      caseItem.isSeveredFilingCompleted
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : 'bg-amber-100 text-amber-900 border-amber-300'
+                    }`}
+                  >
+                    {caseItem.isSeveredFilingCompleted
+                      ? `✂️ แยกฟ้องเสร็จแล้ว${caseItem.severedNewBlackCaseNo ? ` (${caseItem.severedNewBlackCaseNo})` : ''}`
+                      : '✂️ ยังรอแยกฟ้องจำเลยปฏิเสธ'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-purple-900 leading-relaxed">
+                  <strong>ข้อควรระวัง:</strong> หน้าต่างนี้ใช้สำหรับปิด <strong>"สำนวนแรกที่จำเลยรับสารภาพ"</strong> เมื่อยื่นอุทธรณ์หรือยุติคดีแล้วเท่านั้น หากเพียงต้องการบันทึกว่า <em>"ยื่นแยกฟ้องจำเลยที่ปฏิเสธเสร็จแล้ว"</em> โดยสำนวนแรกยังต้องคุมอุทธรณ์อยู่ <strong>ห้ามกดเสร็จสิ้นในหน้านี้</strong>
+                </p>
+              </div>
+            )}
+
           {/* Already completed notice & options */}
           {isAlreadyCompleted && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 space-y-1.5">

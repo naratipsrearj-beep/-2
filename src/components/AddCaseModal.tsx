@@ -26,10 +26,11 @@ import {
   Loader2,
   Users
 } from 'lucide-react';
-import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster, ProsecutorProfile } from '../types/appeal';
+import { AppealCase, CourtAppointmentType, CaseAppointment, MonthlyDutyRoster, ProsecutorProfile, DailyFilingTarget } from '../types/appeal';
 import { calculateAppealDeadline, calculateSeveredDeadline, checkFilingAfterJudgmentAnomaly, checkJudgmentDelayedAfterFiling, formatThaiDate, getTodayString } from '../utils/dateUtils';
 import { hasSeveredKeywordInNotes } from '../utils/appointmentUtils';
 import { getNextAnnualSequencePreview } from '../utils/annualCaseControlUtils';
+import { isValidFilingDateStr } from '../utils/dailyFilingTargetUtils';
 import { appointmentTypeOptions } from './CourtAppointmentModal';
 import { DutyOfficerPickerModal } from './DutyOfficerPickerModal';
 import { getDutyOfficersForDate, getAllOfficersGroupedByMonth } from '../services/dutyService';
@@ -52,6 +53,8 @@ interface AddCaseModalProps {
   onSaveProsecutor?: (input: { id?: string; fullName: string; shortName?: string; position?: string }) => Promise<ProsecutorProfile | void>;
   onDeleteProsecutor?: (prosecutor: ProsecutorProfile) => Promise<void> | void;
   onOpenProsecutorDirectory?: () => void;
+  dailyFilingTargets?: DailyFilingTarget[];
+  onSaveDailyFilingTarget?: (filingDate: string, expectedCount: number | null) => Promise<void> | void;
 }
 
 export const AddCaseModal: React.FC<AddCaseModalProps> = ({
@@ -69,8 +72,12 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
   onSaveProsecutor,
   onDeleteProsecutor,
   onOpenProsecutorDirectory,
+  dailyFilingTargets = [],
+  onSaveDailyFilingTarget,
 }) => {
   const [filingDate, setFilingDate] = useState<string>(initialFilingDate || getTodayString());
+  const [dailyTargetInput, setDailyTargetInput] = useState<string>('');
+  const [isSavingDailyTarget, setIsSavingDailyTarget] = useState<boolean>(false);
   const [blackCaseNo, setBlackCaseNo] = useState('');
   const [redCaseNo, setRedCaseNo] = useState('');
   const [receivedNumberS1, setReceivedNumberS1] = useState('');
@@ -228,6 +235,49 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
     () => getNextAnnualSequencePreview(existingCases, filingDate, 'calendar_be'),
     [existingCases, filingDate]
   );
+
+  // Daily filing volume target tracking for selected filingDate
+  const existingCountOnFilingDate = useMemo(() => {
+    if (!filingDate) return 0;
+    return existingCases.filter((c) => (c.filingDate || '').trim() === filingDate.trim()).length;
+  }, [existingCases, filingDate]);
+
+  const savedTargetForDate = useMemo(() => {
+    if (!filingDate) return undefined;
+    return dailyFilingTargets.find((t) => (t.filingDate || '').trim() === filingDate.trim() && Number(t.expectedCount) > 0);
+  }, [dailyFilingTargets, filingDate]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDailyTargetInput(savedTargetForDate ? String(savedTargetForDate.expectedCount) : '');
+    }
+  }, [isOpen, filingDate, savedTargetForDate]);
+
+  const parsedDraftTarget = useMemo(() => {
+    const trimmed = dailyTargetInput.trim();
+    if (!trimmed) return null;
+    const n = Math.floor(Number(trimmed));
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.min(500, n);
+  }, [dailyTargetInput]);
+
+  const isDailyTargetDirty = (parsedDraftTarget ?? null) !== (savedTargetForDate?.expectedCount ?? null);
+
+  const commitDailyTarget = async (rawVal: string) => {
+    if (!onSaveDailyFilingTarget || !isValidFilingDateStr(filingDate) || isFilingDateInFuture) return;
+    const trimmed = rawVal.trim();
+    const parsed = trimmed === '' ? null : Math.floor(Number(trimmed));
+    const nextExpected = parsed !== null && Number.isFinite(parsed) && parsed > 0 ? Math.min(500, parsed) : null;
+    const prevExpected = savedTargetForDate?.expectedCount ?? null;
+    if (nextExpected === prevExpected) return;
+
+    setIsSavingDailyTarget(true);
+    try {
+      await onSaveDailyFilingTarget(filingDate, nextExpected);
+    } finally {
+      setIsSavingDailyTarget(false);
+    }
+  };
 
   useEffect(() => {
     setShowDateAnomalyConfirm(false);
@@ -437,7 +487,7 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (isFilingDateInFuture) {
@@ -482,6 +532,11 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
     if (duplicateMatches.length > 0 && !showDuplicateConfirm) {
       setShowDuplicateConfirm(true);
       return;
+    }
+
+    // หากผู้ใช้พิมพ์ปริมาณสำนวนที่ฟ้องในวันนั้นค้างไว้โดยยังไม่ได้กดออกจากช่อง ให้บันทึกให้อัตโนมัติก่อนบันทึกสำนวน
+    if (onSaveDailyFilingTarget && isDailyTargetDirty && isValidFilingDateStr(filingDate)) {
+      await commitDailyTarget(dailyTargetInput);
     }
 
     // หากผู้ใช้ลบเลขแดงออก (redCaseNo เป็นค่าว่าง) ให้เคารพการลบของผู้ใช้ โดยไม่นำข้อความเดิมมาเติมกลับเข้าไป
@@ -575,6 +630,10 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
           ? (severedFilingDeadline || calculateSeveredDeadline(severedFilingOrderDate || judgmentDate || filingDate, severedFilingDaysLimit).deadlineDate)
           : undefined,
         isSeveredFilingCompleted: (hasPartialDenial && hasPendingSeveredFiling) ? isSeveredFilingCompleted : undefined,
+        severedFilingCompletedDate:
+          hasPartialDenial && hasPendingSeveredFiling && isSeveredFilingCompleted
+            ? getTodayString()
+            : undefined,
         severedNewBlackCaseNo: (hasPartialDenial && hasPendingSeveredFiling && isSeveredFilingCompleted) ? (severedNewBlackCaseNo.trim() || undefined) : undefined,
 
         isTemporarilyDischarged,
@@ -1027,7 +1086,41 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
-                  คดีแยกฟ้อง
+                  สำนวนแยกฟ้องใหม่ (จำเลยปฏิเสธ)
+                </span>
+              </div>
+
+              <div className="bg-amber-50 border border-amber-300 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-amber-950">
+                <div>
+                  <strong>⚠️ ตรวจสอบก่อนบันทึก:</strong> โหมดนี้สำหรับ <strong>สำนวนใหม่ที่แยกฟ้องจำเลยที่ปฏิเสธ</strong> (ยังไม่เริ่มคุมอุทธรณ์) — หากนี่คือ <strong>สำนวนแรก</strong> ที่มีจำเลยรับสารภาพด้วย ให้ใช้โหมด <em>"🟡 จำเลยรับสารภาพ"</em> เพื่อให้ระบบคุมอุทธรณ์ 1 เดือนไม่หลุด
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSeveredCase(false);
+                    setIsUnspecifiedStage(false);
+                    setHasJudgment(true);
+                    setDefendantPlea('confessed');
+                    setHasMultipleDefendants(true);
+                    setHasPartialDenial(true);
+                    setHasPendingSeveredFiling(true);
+                    if (!judgmentDate && filingDate) setJudgmentDate(filingDate);
+                    const ord = judgmentDate || filingDate || getTodayString();
+                    if (!severedFilingOrderDate) setSeveredFilingOrderDate(ord);
+                    if (!severedFilingDeadline) {
+                      setSeveredFilingDeadline(calculateSeveredDeadline(ord, severedFilingDaysLimit).deadlineDate);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-lg shadow-2xs transition cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  สลับเป็นสำนวนแรก (รับสารภาพ + แยกฟ้อง)
+                </button>
+              </div>
+
+              <div className="bg-purple-100/80 border border-purple-300 rounded-lg px-3 py-2 text-[11px] text-purple-950 flex items-center justify-between gap-2 flex-wrap">
+                <span>
+                  📅 <strong>บันทึกเป็นสำนวนฟ้องประจำวัน:</strong> สำนวนแยกฟ้องนี้จะถูกบันทึกลงในรายการฟ้องประจำวันของวันที่{' '}
+                  <strong className="underline">{filingDate ? formatThaiDate(filingDate, { short: false }) : 'ที่เลือก'}</strong> (ปรับเปลี่ยนวันที่ยื่นฟ้องด้านบนได้)
                 </span>
               </div>
 
@@ -1253,6 +1346,152 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                   <span className="text-[10px] text-slate-500 shrink-0">
                     (มีแล้ว {annualSequencePreview.existingCountInYear.toLocaleString('th-TH')})
                   </span>
+                </div>
+              )}
+
+              {/* ช่องใส่ปริมาณสำนวนที่ฟ้องในวันนั้น + แจ้งเตือนหากยังกรอกข้อมูลสำนวนไม่ครบ */}
+              {!isFilingDateInFuture && (
+                <div
+                  className={`mt-2 rounded-xl p-2.5 border transition ${
+                    parsedDraftTarget && existingCountOnFilingDate < parsedDraftTarget
+                      ? 'bg-amber-50/95 border-amber-400 shadow-2xs'
+                      : parsedDraftTarget && existingCountOnFilingDate === parsedDraftTarget
+                        ? 'bg-emerald-50/90 border-emerald-300'
+                        : 'bg-indigo-50/50 border-indigo-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor="daily-filing-target-input"
+                      className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5"
+                    >
+                      <span>📊 ปริมาณสำนวนที่ฟ้องในวันนั้น</span>
+                    </label>
+                    <span className="text-[10px] font-semibold text-slate-600 tabular-nums">
+                      กรอกในระบบแล้ว {existingCountOnFilingDate}
+                      {parsedDraftTarget ? ` / ${parsedDraftTarget}` : ''} สำนวน
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="daily-filing-target-input"
+                      type="number"
+                      min={1}
+                      max={500}
+                      inputMode="numeric"
+                      placeholder="ระบุจำนวนสำนวนที่ฟ้องวันนั้น เช่น 15"
+                      value={dailyTargetInput}
+                      onChange={(e) => setDailyTargetInput(e.target.value)}
+                      onBlur={() => {
+                        void commitDailyTarget(dailyTargetInput);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void commitDailyTarget(dailyTargetInput);
+                        }
+                      }}
+                      className="flex-1 min-w-0 text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 font-semibold tabular-nums focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                    />
+                    <span className="text-[11px] text-slate-600 font-medium shrink-0">สำนวน</span>
+                    {onSaveDailyFilingTarget && isDailyTargetDirty && (
+                      <button
+                        type="button"
+                        disabled={isSavingDailyTarget}
+                        onClick={() => void commitDailyTarget(dailyTargetInput)}
+                        className="px-2.5 py-1.5 text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {isSavingDailyTarget ? 'บันทึก...' : 'บันทึกยอด'}
+                      </button>
+                    )}
+                    {onSaveDailyFilingTarget && savedTargetForDate && !isDailyTargetDirty && (
+                      <button
+                        type="button"
+                        disabled={isSavingDailyTarget}
+                        onClick={() => {
+                          setDailyTargetInput('');
+                          void onSaveDailyFilingTarget(filingDate, null);
+                        }}
+                        className="px-2 py-1.5 text-[10px] font-medium text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition cursor-pointer shrink-0"
+                        title="ล้างยอดเป้าหมายของวันนั้น"
+                      >
+                        ล้างยอด
+                      </button>
+                    )}
+                  </div>
+
+                  {parsedDraftTarget ? (
+                    <div className="mt-2 space-y-1.5">
+                      <div className="w-full h-1.5 bg-white/80 rounded-full overflow-hidden border border-slate-200/80">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            existingCountOnFilingDate < parsedDraftTarget
+                              ? 'bg-amber-500'
+                              : existingCountOnFilingDate === parsedDraftTarget
+                                ? 'bg-emerald-500'
+                                : 'bg-indigo-500'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, Math.round((existingCountOnFilingDate / parsedDraftTarget) * 100))}%`,
+                          }}
+                        />
+                      </div>
+
+                      {existingCountOnFilingDate < parsedDraftTarget ? (
+                        <div className="flex items-start gap-1.5 text-[11px] text-amber-950 leading-snug">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                          <div>
+                            <strong className="text-rose-700">
+                              ยังกรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นไม่ครบ
+                            </strong>{' '}
+                            <span className="tabular-nums">
+                              (กรอกแล้ว {existingCountOnFilingDate} จาก {parsedDraftTarget} สำนวน • ขาดอีก{' '}
+                              <strong className="text-rose-700">
+                                {parsedDraftTarget - existingCountOnFilingDate}
+                              </strong>{' '}
+                              สำนวน)
+                            </span>
+                            <div className="text-[10px] text-amber-900 mt-0.5 tabular-nums">
+                              หากบันทึกสำนวนนี้จะเป็นลำดับที่ {existingCountOnFilingDate + 1} / {parsedDraftTarget} สำนวน
+                              {existingCountOnFilingDate + 1 < parsedDraftTarget
+                                ? ` (ยังต้องเพิ่มอีก ${parsedDraftTarget - existingCountOnFilingDate - 1} สำนวน)`
+                                : ' (ครบตามจำนวนวันนั้นพอดี!)'}
+                            </div>
+                          </div>
+                        </div>
+                      ) : existingCountOnFilingDate === parsedDraftTarget ? (
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-800">
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 stroke-[3]" />
+                          <span>
+                            กรอกปริมาณสำนวนคดีที่ฟ้องในวันนั้นครบแล้ว ({existingCountOnFilingDate}/{parsedDraftTarget} สำนวน)
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-indigo-900">
+                          <span>
+                            ℹ️ กรอกเกินยอดที่ตั้งไว้ ({existingCountOnFilingDate}/{parsedDraftTarget} สำนวน)
+                          </span>
+                          {onSaveDailyFilingTarget && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDailyTargetInput(String(existingCountOnFilingDate));
+                                void onSaveDailyFilingTarget(filingDate, existingCountOnFilingDate);
+                              }}
+                              className="text-[10px] font-bold text-indigo-700 hover:text-indigo-900 underline cursor-pointer shrink-0"
+                            >
+                              ปรับยอดเป็น {existingCountOnFilingDate}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      ระบุจำนวนคดีทั้งหมดที่ฟ้องในวันที่เลือก เพื่อให้ระบบคอยเตือนหากยังคีย์ข้อมูลไม่ครบ
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1862,50 +2101,55 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                           </div>
 
                           {/* สถานะการยื่นแยกฟ้อง */}
-                          <div className="p-2 bg-purple-50 rounded-lg border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="flex items-center gap-3">
-                              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
-                                <input
-                                  type="radio"
-                                  name="severedStatusRadio"
-                                  checked={!isSeveredFilingCompleted}
-                                  onChange={() => setIsSeveredFilingCompleted(false)}
-                                  className="text-purple-600 focus:ring-purple-500"
-                                />
-                                <span>⏳ รอแยกฟ้อง (ระบบจะเตือนนับถอยหลัง {severedFilingDaysLimit} วัน)</span>
-                              </label>
+                          <div className="p-2.5 bg-purple-50 rounded-lg border border-purple-200 space-y-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-3 flex-wrap">
+                                <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
+                                  <input
+                                    type="radio"
+                                    name="severedStatusRadio"
+                                    checked={!isSeveredFilingCompleted}
+                                    onChange={() => setIsSeveredFilingCompleted(false)}
+                                    className="text-purple-600 focus:ring-purple-500"
+                                  />
+                                  <span>⏳ รอแยกฟ้อง (ระบบจะเตือนนับถอยหลัง {severedFilingDaysLimit} วัน)</span>
+                                </label>
 
-                              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
-                                <input
-                                  type="radio"
-                                  name="severedStatusRadio"
-                                  checked={isSeveredFilingCompleted}
-                                  onChange={() => setIsSeveredFilingCompleted(true)}
-                                  className="text-emerald-600 focus:ring-emerald-500"
-                                />
-                                <span>✅ ยื่นแยกฟ้องแล้ว</span>
-                              </label>
-                            </div>
-
-                            {isSeveredFilingCompleted && (
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs text-slate-600 shrink-0">คดีดำที่แยกฟ้อง:</span>
-                                <input
-                                  type="text"
-                                  placeholder="เช่น อ.125/2569"
-                                  value={severedNewBlackCaseNo}
-                                  onChange={(e) => setSeveredNewBlackCaseNo(e.target.value)}
-                                  className="text-xs border border-emerald-300 bg-white rounded-lg px-2 py-1 w-32 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-bold text-slate-800"
-                                />
+                                <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-800">
+                                  <input
+                                    type="radio"
+                                    name="severedStatusRadio"
+                                    checked={isSeveredFilingCompleted}
+                                    onChange={() => setIsSeveredFilingCompleted(true)}
+                                    className="text-emerald-600 focus:ring-emerald-500"
+                                  />
+                                  <span>✅ แยกฟ้องเสร็จแล้ว (เฉพาะจำเลยที่ปฏิเสธ)</span>
+                                </label>
                               </div>
-                            )}
+
+                              {isSeveredFilingCompleted && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs text-slate-600 shrink-0">คดีดำที่แยกฟ้อง:</span>
+                                  <input
+                                    type="text"
+                                    placeholder="เช่น อ.125/2569"
+                                    value={severedNewBlackCaseNo}
+                                    onChange={(e) => setSeveredNewBlackCaseNo(e.target.value)}
+                                    className="text-xs border border-emerald-300 bg-white rounded-lg px-2 py-1 w-32 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-bold text-slate-800"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+                              🔒 <strong>แยกสถานะเด็ดขาด:</strong> การเลือก <em>"แยกฟ้องเสร็จแล้ว"</em> จะปิดเฉพาะการเตือนแยกฟ้อง 7/15 วันเท่านั้น <strong>สำนวนแรก (จำเลยที่รับสารภาพ) จะยังคงคุมอุทธรณ์ 1 เดือนตามปกติ</strong> จนกว่าจะกดเสร็จสิ้นสำนวนแรก
+                            </div>
                           </div>
 
                           {/* คำแนะนำการเชื่อมโยงระบบแยกฟ้อง */}
                           <div className="text-[11px] text-purple-900 bg-purple-100/70 p-2 rounded-lg border border-purple-200 flex items-start gap-1.5">
                             <span className="shrink-0 text-xs">🔗</span>
                             <div>
-                              <span><strong>ระบบเชื่อมโยงหัวข้อแยกฟ้อง:</strong> สำนวนนี้จะปรากฏในแท็บ/ตัวกรอง <strong>"✂️ สำนวนที่ศาลแยกฟ้อง"</strong> พร้อมแสดงการแจ้งเตือนเตือนด่วนภายใน {severedFilingDaysLimit} วัน และเชื่อมโยงผ่าน ส.1, ส.4 โดยอัตโนมัติ</span>
+                              <span><strong>ระบบเชื่อมโยงหัวข้อแยกฟ้อง:</strong> สำนวนนี้จะปรากฏในแท็บ/ตัวกรอง <strong>"✂️ สำนวนที่ศาลแยกฟ้อง"</strong> และหมวดเตือน <strong>"⚖️ คดีแยกฟ้องที่สำนวนแรกยังอยู่ระหว่างคุมอุทธรณ์"</strong> โดยเชื่อมโยงผ่าน ส.1, ส.4 อัตโนมัติ</span>
                             </div>
                           </div>
                         </div>
@@ -2899,7 +3143,7 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                 <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-2 text-[11px] text-sky-950">
                   <Info className="w-3.5 h-3.5 text-sky-700 shrink-0 mt-0.5" />
                   <span>
-                    ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในช่องหมายเหตุ — ระบบจะแจ้งเตือนให้เสนอเวรชี้ภายใน 5 วัน จนกว่าจะกดเสนอเวรชี้
+                    ตรวจพบคำว่า <strong>"{hasSeveredKeywordInNotes(notes).keyword}"</strong> ในช่องหมายเหตุ — ระบบจะแจ้งเตือนให้ <strong>ตรวจสอบเบื้องต้นว่าศาลสั่งแยกฟ้องหรือไม่</strong> (หากศาลสั่งแยกฟ้องให้กดเปิดเตือน และเพิ่มสำนวนที่แยกฟ้องในหน้าเพิ่มสำนวนฟ้องประจำวัน หากศาลไม่ได้สั่งสามารถกดยืนยันหยุดเตือนได้)
                   </span>
                 </div>
               )}

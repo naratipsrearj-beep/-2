@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import { FileSpreadsheet, FileText, Scale, ExternalLink, RefreshCw, LogIn, LogOut, CheckCircle2, ShieldAlert, UserCheck, Shield, Users, Lock, Sparkles, KeyRound, Download, Eye, History, RotateCcw, Type, Undo2, Redo2, Bell, BellRing, BellOff } from 'lucide-react';
 import { SheetConfig } from '../types/appeal';
 import { AppAuthUser } from '../services/auth';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   user: User | AppAuthUser | null;
@@ -41,6 +42,8 @@ interface HeaderProps {
   wordTemplatesCount?: number;
   onOpenProsecutors?: () => void;
   prosecutorsCount?: number;
+  onOpenLegalOfficers?: () => void;
+  legalOfficersCount?: number;
   onOpenBrowserNotifications?: () => void;
   browserNotificationActive?: boolean;
   browserNotificationEligibleCount?: number;
@@ -83,6 +86,8 @@ export const Header: React.FC<HeaderProps> = ({
   wordTemplatesCount = 0,
   onOpenProsecutors,
   prosecutorsCount = 0,
+  onOpenLegalOfficers,
+  legalOfficersCount = 0,
   onOpenBrowserNotifications,
   browserNotificationActive = false,
   browserNotificationEligibleCount = 0,
@@ -226,6 +231,9 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
+            {/* PWA Desktop / Mobile Install Button */}
+            <PWAInstallButton />
+
             {/* Browser Desktop Notifications Button */}
             {onOpenBrowserNotifications && (
               <button
@@ -352,6 +360,25 @@ export const Header: React.FC<HeaderProps> = ({
                 {prosecutorsCount > 0 && (
                   <span className="bg-indigo-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums">
                     {prosecutorsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* Legal Officer Directory Button */}
+            {onOpenLegalOfficers && (
+              <button
+                type="button"
+                onClick={onOpenLegalOfficers}
+                className="flex items-center gap-1.5 bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                title="เพิ่มหรือลบรายชื่อนิติกรในระบบ และกำหนดชื่อย่อสำหรับตัวแปร {นิติกร}"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-teal-300" />
+                <span className="hidden sm:inline">รายชื่อนิติกร</span>
+                <span className="sm:hidden">นิติกร</span>
+                {legalOfficersCount > 0 && (
+                  <span className="bg-teal-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums">
+                    {legalOfficersCount}
                   </span>
                 )}
               </button>

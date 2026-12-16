@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Scale, ShieldCheck, Users, Eye, EyeOff, Sparkles, AlertCircle, ArrowRight, Lock, Copy, Check, KeyRound, Shield, ShieldAlert, X } from 'lucide-react';
 import { ADMIN_EMAIL, DEFAULT_ADMIN_PIN } from '../services/firestoreService';
+import { PWAInstallButton } from './PWAInstallButton';
+import { OfflineIndicator } from './OfflineIndicator';
 
 export interface PinTakeoverNotice {
   roleLabel: string;
@@ -80,6 +82,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Background Decorative Glows */}
       <div className="absolute top-1/4 -left-32 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 -right-32 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
+
+      {/* Top-Right PWA Install Button */}
+      <div className="absolute top-4 right-4 z-20">
+        <PWAInstallButton />
+      </div>
 
       {/* Main Card */}
       <div className="max-w-md w-full bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl shadow-black/60 relative z-10">
@@ -327,6 +334,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <div className="text-center mt-6 text-xs text-slate-400 relative z-10">
         ระบบสารบบคดีและคุมระยะเวลาอุทธรณ์ 1 เดือน นับแต่วันมีคำพิพากษา
       </div>
+      <OfflineIndicator />
     </div>
   );
 };

@@ -353,6 +353,34 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
           dot: 'bg-rose-400',
           title: 'ลบรายชื่ออัยการ',
         };
+      case 'legal_officer_added':
+        return {
+          icon: <CheckCircle2 className="w-4 h-4 text-teal-400" />,
+          bg: 'bg-teal-500/15 border-teal-500/30 text-teal-300',
+          dot: 'bg-teal-400',
+          title: 'เพิ่มรายชื่อนิติกร',
+        };
+      case 'legal_officer_deleted':
+        return {
+          icon: <Trash2 className="w-4 h-4 text-rose-400" />,
+          bg: 'bg-rose-500/15 border-rose-500/30 text-rose-300',
+          dot: 'bg-rose-400',
+          title: 'ลบรายชื่อนิติกร',
+        };
+      case 'daily_filing_target_updated':
+        return {
+          icon: <Sparkles className="w-4 h-4 text-amber-400" />,
+          bg: 'bg-amber-500/15 border-amber-500/30 text-amber-300',
+          dot: 'bg-amber-400',
+          title: 'กำหนดยอดฟ้องรายวัน',
+        };
+      case 'severed_filing_completed':
+        return {
+          icon: <CheckCircle2 className="w-4 h-4 text-purple-400" />,
+          bg: 'bg-purple-500/15 border-purple-500/30 text-purple-300',
+          dot: 'bg-purple-400',
+          title: 'แยกฟ้องจำเลยที่ปฏิเสธเสร็จสิ้น',
+        };
       default:
         return {
           icon: <History className="w-4 h-4 text-slate-400" />,

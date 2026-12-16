@@ -47,6 +47,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
   onToast,
 }) => {
   const [conciseProcedure, setConciseProcedure] = useState(false);
+  const [shortProsecutorName, setShortProsecutorName] = useState(true);
   const [includeTitleRow, setIncludeTitleRow] = useState(false);
   const [includeIndexInS1S4, setIncludeIndexInS1S4] = useState(true);
   const [includeIndexColumn, setIncludeIndexColumn] = useState(false);
@@ -58,7 +59,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
 
   if (!isOpen) return null;
 
-  const rows = getDailyExportRows(cases, conciseProcedure, filingDate, includeIndexInS1S4);
+  const rows = getDailyExportRows(cases, conciseProcedure, filingDate, includeIndexInS1S4, shortProsecutorName);
   const totalColsCount = includeIndexColumn ? 8 : 7;
   const completedCount = cases.filter((c) => c.isCompleted).length;
   const confessedCount = cases.filter((c, i) => getProcedureStyleInfo(c, rows[i]?.[5]).category === 'confessed').length;
@@ -70,6 +71,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
     try {
       const tsvText = formatDailyCasesTsv(filingDate, cases, {
         conciseProcedure,
+        shortProsecutorName,
         includeTitleRow: !forExistingForm && includeTitleRow,
         includeHeaderRow: !forExistingForm,
         includeIndexInS1S4,
@@ -78,6 +80,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
       });
       const htmlText = formatDailyCasesHtml(filingDate, cases, {
         conciseProcedure,
+        shortProsecutorName,
         includeTitleRow: !forExistingForm && includeTitleRow,
         includeHeaderRow: !forExistingForm,
         includeIndexInS1S4,
@@ -125,6 +128,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
     try {
       const tsvText = formatDailyCasesTsv(filingDate, cases, {
         conciseProcedure,
+        shortProsecutorName,
         includeTitleRow: false,
         includeHeaderRow: false,
         includeIndexInS1S4,
@@ -147,6 +151,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
   const handleDownloadCsv = () => {
     downloadDailyCasesCsv(filingDate, cases, {
       conciseProcedure,
+      shortProsecutorName,
       includeTitleRow,
       includeIndexInS1S4,
       includeIndexColumn,
@@ -177,6 +182,7 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
         {
           spreadsheetId: targetId,
           conciseProcedure,
+          shortProsecutorName,
           includeIndexInS1S4,
           includeIndexColumn,
           includeSummaryRow,
@@ -301,6 +307,16 @@ export const DailyCasesToSheetsModal: React.FC<DailyCasesToSheetsModalProps> = (
                   className="rounded text-emerald-600 focus:ring-emerald-500"
                 />
                 <span>ย่อข้อความให้กระชับ</span>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-900 cursor-pointer select-none whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={shortProsecutorName}
+                  onChange={(e) => setShortProsecutorName(e.target.checked)}
+                  className="rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>ใช้ชื่อย่ออัยการ (เช่น อ.คัทรินทร์)</span>
               </label>
             </div>
           </div>

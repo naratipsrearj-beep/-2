@@ -1,8 +1,8 @@
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { addDays, addMonths, format, isValid } from 'date-fns';
-import { AppealCase, WordTemplate, ProsecutorProfile } from '../types/appeal';
-import { resolveProsecutorFullName } from './prosecutorUtils';
+import { AppealCase, WordTemplate, ProsecutorProfile, LegalOfficerProfile } from '../types/appeal';
+import { resolveProsecutorFullName, resolveLegalOfficerFullName } from './prosecutorUtils';
 import {
   formatThaiDate,
   getTodayString,
@@ -60,6 +60,7 @@ export const WORD_TEMPLATE_PLACEHOLDER_DOCS: PlaceholderDocItem[] = [
   { tag: 'อัยการ', label: 'อัยการเจ้าของสำนวน', category: 'parties', description: 'ชื่ออัยการผู้รับผิดชอบสำนวน' },
   { tag: 'พนักงานอัยการเจ้าของสำนวน', label: 'พนักงานอัยการเจ้าของสำนวน', category: 'parties', description: 'ชื่อพนักงานอัยการเจ้าของสำนวน (รองรับฟอร์มคำร้องต่างๆ)' },
   { tag: 'อัยการเวรชี้', label: 'อัยการเวรชี้', category: 'parties', description: 'ชื่ออัยการเวรชี้ที่เสนอสำนวน' },
+  { tag: 'นิติกร', label: 'นิติกร (จากฐานรายชื่อ)', category: 'parties', description: 'ชื่อนิติกรจากฐานรายชื่อในระบบ (คลิกเลือกแท็บหรือพิมพ์ชื่อย่อได้)' },
 
   // วันที่และกำหนดเวลา
   { tag: 'วันที่ฟ้อง', label: 'วันที่ฟ้อง (ย่อ)', category: 'dates', description: 'เช่น 4 ธ.ค. 2569' },
@@ -309,12 +310,16 @@ export function getCaseStatusSummaryText(caseItem?: AppealCase | null): string {
 export function buildCaseTemplateData(
   caseItem?: AppealCase | null,
   customOverrides?: Record<string, string>,
-  prosecutors: ProsecutorProfile[] = []
+  prosecutors: ProsecutorProfile[] = [],
+  legalOfficers: LegalOfficerProfile[] = []
 ): Record<string, string> {
   const todayStr = getTodayString();
   const [ty, tm, td] = todayStr.split('-').map(Number);
   const todayBuddhistYear = ty > 2400 ? ty : ty + 543;
   const todayMonthName = THAI_MONTHS_FULL[(tm || 1) - 1] || '';
+
+  const defaultLegalOfficer =
+    legalOfficers.length === 1 ? legalOfficers[0].fullName : '-';
 
   const baseToday: Record<string, string> = {
     วันที่พิมพ์คำร้อง: formatThaiDate(todayStr, { short: false }),
@@ -329,13 +334,25 @@ export function buildCaseTemplateData(
     เดือน_วันนี้: todayMonthName || '-',
     ปี_วันนี้: toThaiNumerals(todayBuddhistYear),
     today: formatThaiDate(todayStr, { short: false }),
+    นิติกร: defaultLegalOfficer,
+    ชื่อนิติกร: defaultLegalOfficer,
+    นิติกรผู้รับผิดชอบ: defaultLegalOfficer,
+    legalOfficer: defaultLegalOfficer,
   };
 
   if (!caseItem) {
-    return {
+    const mergedNoCase: Record<string, string> = {
       ...baseToday,
       ...(customOverrides || {}),
     };
+    if (legalOfficers.length > 0) {
+      for (const k of ['นิติกร', 'ชื่อนิติกร', 'นิติกรผู้รับผิดชอบ', 'legalOfficer']) {
+        if (mergedNoCase[k] && mergedNoCase[k] !== '-') {
+          mergedNoCase[k] = resolveLegalOfficerFullName(mergedNoCase[k], legalOfficers);
+        }
+      }
+    }
+    return mergedNoCase;
   }
 
   const blackNo = caseItem.blackCaseNo || '-';
@@ -505,7 +522,13 @@ export function buildCaseTemplateData(
 
   if (customOverrides) {
     for (const [key, val] of Object.entries(customOverrides)) {
-      data[key] = val;
+      if (legalOfficers.length > 0 && key.toLowerCase().includes('นิติกร') && val && val !== '-') {
+        data[key] = resolveLegalOfficerFullName(val, legalOfficers);
+      } else if (prosecutors.length > 0 && key.toLowerCase().includes('อัยการ') && val && val !== '-') {
+        data[key] = resolveProsecutorFullName(val, prosecutors);
+      } else {
+        data[key] = val;
+      }
     }
   }
 

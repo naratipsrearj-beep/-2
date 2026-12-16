@@ -16,10 +16,11 @@ import {
   FolderOpen,
   Plus,
   Users,
+  UserCheck,
 } from 'lucide-react';
-import { AppealCase, WordTemplate, ProsecutorProfile } from '../types/appeal';
+import { AppealCase, WordTemplate, ProsecutorProfile, LegalOfficerProfile } from '../types/appeal';
 import { formatThaiDate } from '../utils/dateUtils';
-import { isProsecutorPlaceholderTag } from '../utils/prosecutorUtils';
+import { isProsecutorPlaceholderTag, isLegalOfficerPlaceholderTag } from '../utils/prosecutorUtils';
 import { ProsecutorSmartInput } from './ProsecutorSmartInput';
 import {
   MAX_WORD_TEMPLATE_BYTES,
@@ -51,6 +52,11 @@ interface WordTemplateModalProps {
   onSaveProsecutor?: (input: { id?: string; fullName: string; shortName?: string; position?: string }) => Promise<ProsecutorProfile | void>;
   onDeleteProsecutor?: (prosecutor: ProsecutorProfile) => Promise<void> | void;
   onOpenProsecutorDirectory?: () => void;
+  legalOfficers?: LegalOfficerProfile[];
+  canManageLegalOfficers?: boolean;
+  onSaveLegalOfficer?: (input: { id?: string; fullName: string; shortName?: string; position?: string }) => Promise<LegalOfficerProfile | void>;
+  onDeleteLegalOfficer?: (officer: LegalOfficerProfile) => Promise<void> | void;
+  onOpenLegalOfficerDirectory?: () => void;
   onToast?: (message: string) => void;
 }
 
@@ -78,6 +84,11 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
   onSaveProsecutor,
   onDeleteProsecutor,
   onOpenProsecutorDirectory,
+  legalOfficers = [],
+  canManageLegalOfficers = false,
+  onSaveLegalOfficer,
+  onDeleteLegalOfficer,
+  onOpenLegalOfficerDirectory,
   onToast,
 }) => {
   const [activeTab, setActiveTab] = useState<'export' | 'manage' | 'guide'>(initialTab);
@@ -157,10 +168,10 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
     [templates, selectedTemplateId]
   );
 
-  // Auto-computed dictionary for active case (including resolving "อ.<ชื่อ>" -> full prosecutor name)
+  // Auto-computed dictionary for active case (including resolving "อ.<ชื่อ>" -> full prosecutor name and {นิติกร} from legalOfficers)
   const baseCaseData = useMemo(
-    () => buildCaseTemplateData(selectedCase, undefined, prosecutors),
-    [selectedCase, prosecutors]
+    () => buildCaseTemplateData(selectedCase, undefined, prosecutors, legalOfficers),
+    [selectedCase, prosecutors, legalOfficers]
   );
 
   // Reset overrides and output filename when case or template changes
@@ -354,7 +365,7 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
     setExportError(null);
     setIsExporting(true);
     try {
-      const mergedData = buildCaseTemplateData(selectedCase, fieldOverrides, prosecutors);
+      const mergedData = buildCaseTemplateData(selectedCase, fieldOverrides, prosecutors, legalOfficers);
       const blob = generateFilledWordBlob(selectedTemplate, mergedData);
       const finalName =
         outputFilename.trim() ||
@@ -493,6 +504,18 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
               >
                 <Users className="w-3.5 h-3.5 text-indigo-600" />
                 <span>จัดการรายชื่ออัยการ ({prosecutors.length})</span>
+              </button>
+            )}
+
+            {onOpenLegalOfficerDirectory && (
+              <button
+                type="button"
+                onClick={onOpenLegalOfficerDirectory}
+                className="px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                title="เพิ่ม ลบ และกำหนดชื่อย่อรายชื่อนิติกรในระบบสำหรับตัวแปร {นิติกร}"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-teal-600" />
+                <span>จัดการรายชื่อนิติกร ({legalOfficers.length})</span>
               </button>
             )}
 
@@ -712,12 +735,34 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                     {customPlaceholders.map((tag) => {
                                       const isProsecutorTag = isProsecutorPlaceholderTag(tag);
+                                      const isLegalOfficerTag = isLegalOfficerPlaceholderTag(tag);
+                                      const isPersonSmartTag = isProsecutorTag || isLegalOfficerTag;
                                       return (
-                                        <div key={tag} className={isProsecutorTag ? 'sm:col-span-2' : ''}>
+                                        <div key={tag} className={isPersonSmartTag ? 'sm:col-span-2' : ''}>
                                           <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                                             <code className="font-mono text-amber-800">{`{${tag}}`}</code>
                                           </label>
-                                          {isProsecutorTag ? (
+                                          {isLegalOfficerTag ? (
+                                            <ProsecutorSmartInput
+                                              value={fieldOverrides[tag] ?? ''}
+                                              onChange={(val) =>
+                                                setFieldOverrides((prev) => ({
+                                                  ...prev,
+                                                  [tag]: val,
+                                                }))
+                                              }
+                                              prosecutors={legalOfficers}
+                                              roleLabel="นิติกร"
+                                              accentTone="teal"
+                                              placeholder={`ระบุค่าสำหรับ ${tag} หรือพิมพ์ชื่อย่อ / คลิกเลือกจากแท็บนิติกรด้านล่าง...`}
+                                              canManageProsecutors={canManageLegalOfficers}
+                                              onQuickAddProsecutor={onSaveLegalOfficer}
+                                              onDeleteProsecutor={onDeleteLegalOfficer}
+                                              onOpenDirectoryManager={onOpenLegalOfficerDirectory}
+                                              compactTabs
+                                              inputClassName="w-full px-2.5 py-1.5 text-xs border border-teal-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
+                                            />
+                                          ) : isProsecutorTag ? (
                                             <ProsecutorSmartInput
                                               value={fieldOverrides[tag] ?? ''}
                                               onChange={(val) =>
@@ -773,12 +818,34 @@ export const WordTemplateModal: React.FC<WordTemplateModalProps> = ({
                                           ? ''
                                           : rawAuto;
                                       const isProsecutorTag = isProsecutorPlaceholderTag(tag);
+                                      const isLegalOfficerTag = isLegalOfficerPlaceholderTag(tag);
+                                      const isPersonSmartTag = isProsecutorTag || isLegalOfficerTag;
                                       return (
-                                        <div key={tag} className={isProsecutorTag ? 'sm:col-span-2' : ''}>
+                                        <div key={tag} className={isPersonSmartTag ? 'sm:col-span-2' : ''}>
                                           <label className="block text-[11px] font-semibold text-slate-600 mb-1 break-words">
                                             <code className="font-mono text-blue-700 break-all">{`{${tag}}`}</code>
                                           </label>
-                                          {isProsecutorTag ? (
+                                          {isLegalOfficerTag ? (
+                                            <ProsecutorSmartInput
+                                              value={val}
+                                              onChange={(nextVal) =>
+                                                setFieldOverrides((prev) => ({
+                                                  ...prev,
+                                                  [tag]: nextVal,
+                                                }))
+                                              }
+                                              prosecutors={legalOfficers}
+                                              roleLabel="นิติกร"
+                                              accentTone="teal"
+                                              placeholder={`พิมพ์ชื่อหรือชื่อย่อนิติกร หรือคลิกแท็บตัวเลือกด้านล่าง...`}
+                                              canManageProsecutors={canManageLegalOfficers}
+                                              onQuickAddProsecutor={onSaveLegalOfficer}
+                                              onDeleteProsecutor={onDeleteLegalOfficer}
+                                              onOpenDirectoryManager={onOpenLegalOfficerDirectory}
+                                              compactTabs
+                                              inputClassName="w-full px-2.5 py-1.5 text-xs border border-teal-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
+                                            />
+                                          ) : isProsecutorTag ? (
                                             <ProsecutorSmartInput
                                               value={val}
                                               onChange={(nextVal) =>

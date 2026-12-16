@@ -1,4 +1,4 @@
-import { AppealCase, MonthlyDutyRoster, ProsecutorProfile } from '../types/appeal';
+import { AppealCase, MonthlyDutyRoster, ProsecutorProfile, LegalOfficerProfile } from '../types/appeal';
 
 const THAI_TITLES_REGEX =
   /^(?:ว่าที่\s*ร\.ต\.|ร\.ต\.อ\.|ร\.ต\.ท\.|ร\.ต\.ต\.|พ\.ต\.ท\.|พ\.ต\.อ\.|ดร\.|นางสาว|น\.ส\.|นาง|นาย|อัยการ|อ\.)\s*/i;
@@ -7,6 +7,10 @@ const PROSECUTOR_ABBREV_PREFIX_REGEX = /^(?:อ\.\s*|อัยการ\s*)/i;
 
 export function generateProsecutorId(): string {
   return `pros_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function generateLegalOfficerId(): string {
+  return `lo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /**
@@ -156,6 +160,39 @@ export function resolveProsecutorFullName(
   if (!trimmed || trimmed === '-') return trimmed || '-';
   const matched = resolveProsecutorFromText(trimmed, prosecutors);
   return matched ? matched.fullName : trimmed;
+}
+
+/**
+ * แปลงชื่อเต็มอัยการเป็นรูปแบบชื่อย่อ (เช่น "นางสาวคัทรินทร์ ทรัพย์อำนวยโชค" -> "อ.คัทรินทร์")
+ */
+export function formatShortProsecutorDisplay(rawName?: string): string {
+  const clean = (rawName || '').trim();
+  if (
+    !clean ||
+    clean === '-' ||
+    clean === 'รอกำหนด' ||
+    clean === 'ผู้ดูแลสำนวน' ||
+    clean.startsWith('ไม่ระบุ') ||
+    clean.startsWith('รอ')
+  ) {
+    return clean || 'รอกำหนด';
+  }
+
+  if (clean.includes('/')) {
+    return clean
+      .split('/')
+      .map((part) => formatShortProsecutorDisplay(part))
+      .join(' / ');
+  }
+
+  if (/^(?:นิติกร|ทนาย|พนักงาน|เจ้าหน้าที่)/.test(clean)) {
+    return clean;
+  }
+
+  const stripped = stripThaiTitles(clean);
+  const firstWord = stripped.split(/\s+/).filter(Boolean)[0];
+  if (!firstWord || firstWord.length < 2) return clean;
+  return `อ.${firstWord}`;
 }
 
 export interface ProsecutorMatchResult {
@@ -327,6 +364,59 @@ export function isProsecutorPlaceholderTag(tag: string): boolean {
 }
 
 /**
+ * ตรวจสอบว่าชื่อฟิลด์/ตัวแปรใน Word เกี่ยวข้องกับนิติกรหรือไม่
+ */
+export function isLegalOfficerPlaceholderTag(tag: string): boolean {
+  const t = (tag || '').trim().toLowerCase();
+  return t.includes('นิติกร') || t.includes('legalofficer') || t === 'legal_officer';
+}
+
+/**
+ * แปลงชื่อ/ชื่อย่อนิติกรเป็นชื่อเต็มจากฐานรายชื่อนิติกรในระบบ
+ */
+export function resolveLegalOfficerFullName(
+  rawText: string | undefined,
+  legalOfficers: LegalOfficerProfile[]
+): string {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed || trimmed === '-') return trimmed || '-';
+  const strippedPref = trimmed.replace(/^นิติกร\s+/i, '').trim();
+  const matched =
+    resolveProsecutorFromText(trimmed, legalOfficers) ||
+    (strippedPref !== trimmed ? resolveProsecutorFromText(strippedPref, legalOfficers) : null);
+  return matched ? matched.fullName : trimmed;
+}
+
+/**
+ * สกัดรายชื่อนิติกรที่มีอยู่เดิมจากตารางเวรชี้ (role ที่มีคำว่า "นิติกร") เพื่อนำเข้าได้ในคลิกเดียว
+ */
+export function extractExistingLegalOfficerNames(
+  dutyRosters: MonthlyDutyRoster[],
+  existingDirectory: LegalOfficerProfile[]
+): string[] {
+  const existingSet = new Set(
+    existingDirectory.map((p) => p.fullName.trim().toLowerCase())
+  );
+  const candidates = new Set<string>();
+
+  for (const r of dutyRosters) {
+    for (const d of r.duties || []) {
+      for (const off of d.officers || []) {
+        const clean = (off.name || '').trim();
+        const role = (off.role || '').trim();
+        if (!clean || clean === '-' || clean === 'นิติกรเวร') continue;
+        if (!role.includes('นิติกร') && !clean.startsWith('นิติกร')) continue;
+        if (existingSet.has(clean.toLowerCase())) continue;
+        if (resolveProsecutorFromText(clean, existingDirectory)) continue;
+        candidates.add(clean);
+      }
+    }
+  }
+
+  return Array.from(candidates).sort((a, b) => a.localeCompare(b, 'th'));
+}
+
+/**
  * สร้างคำแนะนำชื่อย่อเริ่มต้นอัตโนมัติ (เช่น "ธบ" จาก "นายธนพล บุญเจริญ")
  */
 export function suggestShortNameFromFullName(fullName: string): string {
@@ -365,6 +455,7 @@ export function extractExistingProsecutorNames(
   for (const r of dutyRosters) {
     for (const d of r.duties || []) {
       for (const off of d.officers || []) {
+        if ((off.role || '').includes('นิติกร')) continue;
         tryAdd(off.name);
       }
     }

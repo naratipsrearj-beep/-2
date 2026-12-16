@@ -841,11 +841,11 @@ export function getMissingJudgmentAlertInfo(
 
 export interface SeveredNoteKeywordMatch {
   matched: boolean;
-  keyword: 'สำนวนแยกฟ้อง' | 'แยกฟ้อง' | '';
+  keyword: 'ระวังแยกฟ้อง' | 'สำนวนแยกฟ้อง' | 'แยกฟ้อง' | '';
 }
 
 /**
- * ตรวจสอบว่าในช่องหมายเหตุ (notes) มีการกรอกคำว่า "สำนวนแยกฟ้อง" หรือ "แยกฟ้อง" หรือไม่
+ * ตรวจสอบว่าในช่องหมายเหตุ (notes) มีการกรอกคำว่า "ระวังแยกฟ้อง", "สำนวนแยกฟ้อง" หรือ "แยกฟ้อง" หรือไม่
  */
 export function hasSeveredKeywordInNotes(notes?: string | null): SeveredNoteKeywordMatch {
   if (!notes || typeof notes !== 'string') {
@@ -854,6 +854,9 @@ export function hasSeveredKeywordInNotes(notes?: string | null): SeveredNoteKeyw
   const normalized = notes.replace(/\s+/g, ' ').trim();
   if (!normalized) {
     return { matched: false, keyword: '' };
+  }
+  if (/ระวัง\s*แยกฟ้อง/.test(normalized)) {
+    return { matched: true, keyword: 'ระวังแยกฟ้อง' };
   }
   if (/สำนวน\s*แยกฟ้อง/.test(normalized)) {
     return { matched: true, keyword: 'สำนวนแยกฟ้อง' };
@@ -866,7 +869,7 @@ export function hasSeveredKeywordInNotes(notes?: string | null): SeveredNoteKeyw
 
 export interface SeveredNotePendingDutyAlertInfo {
   hasSeveredNoteKeyword: boolean;
-  matchedKeyword: 'สำนวนแยกฟ้อง' | 'แยกฟ้อง' | '';
+  matchedKeyword: 'ระวังแยกฟ้อง' | 'สำนวนแยกฟ้อง' | 'แยกฟ้อง' | '';
   isPendingDuty: boolean;
   isAlertDue: boolean;
   baseDate: string;
@@ -879,9 +882,11 @@ export interface SeveredNotePendingDutyAlertInfo {
 }
 
 /**
- * ตรวจสอบและคำนวณการแจ้งเตือนกรณีในช่องหมายเหตุกรอกคำว่า "สำนวนแยกฟ้อง" หรือ "แยกฟ้อง"
- * ให้แจ้งเตือนภายใน 5 วัน หากยังไม่ได้กดเสนอเวรชี้ (!isSubmittedToDuty)
- * (หยุดเตือนทันทีเมื่อกดเสนอเวรชี้ หรือกดเสร็จสิ้นสำนวน หรือจำหน่ายชั่วคราว)
+ * ตรวจสอบเบื้องต้นกรณีในช่องหมายเหตุกรอกคำว่า "ระวังแยกฟ้อง", "สำนวนแยกฟ้อง" หรือ "แยกฟ้อง"
+ * เพื่อให้เจ้าหน้าที่ตรวจสอบว่าศาลมีคำสั่งให้แยกฟ้องหรือไม่ (กันผิดพลาด):
+ * - หากศาลสั่งแยกฟ้อง -> กดยืนยันเปิดเตือนแยกฟ้อง 7 วัน / เพิ่มสำนวนแยกฟ้องประจำวัน
+ * - หากศาลไม่ได้สั่งแยกฟ้อง -> กด "ตรวจสอบแล้ว • ศาลไม่ได้สั่งแยกฟ้อง" เพื่อหยุดเตือน
+ * (ไม่หยุดเตือนเพียงเพราะกดเสนอเวรชี้ และไม่รวมตัวสำนวนแยกฟ้องใหม่ที่สร้างเสร็จแล้ว)
  */
 export function getSeveredNotePendingDutyAlertInfo(
   c?: Partial<AppealCase> | null,
@@ -906,16 +911,29 @@ export function getSeveredNotePendingDutyAlertInfo(
   const match = hasSeveredKeywordInNotes(c.notes);
   if (!match.matched) return emptyResult;
 
-  if (c.isSubmittedToDuty) {
+  // ตัวสำนวนที่แยกฟ้องออกมาใหม่ (isSeveredCase) หรือมีคำว่า "แยกฟ้องจาก" ไม่ใช่สำนวนที่ต้องเตือนตรวจเบื้องต้น
+  if (c.isSeveredCase || (c.notes && c.notes.includes('แยกฟ้องจาก'))) {
+    return emptyResult;
+  }
+
+  // หากยืนยันแล้วว่าศาลสั่งแยกฟ้อง (ย้ายไปหมวดเตือนแยกฟ้องจริงแล้ว)
+  if (
+    c.hasPendingSeveredFiling ||
+    c.hasPartialDenial ||
+    c.isSeveredFilingCompleted ||
+    Boolean(c.severedNewCaseId) ||
+    Boolean(c.severedNewBlackCaseNo && c.severedNewBlackCaseNo.trim())
+  ) {
     return {
       ...emptyResult,
       hasSeveredNoteKeyword: true,
       matchedKeyword: match.keyword,
       status: 'submitted',
-      statusLabel: 'เสนอเวรชี้แล้ว',
+      statusLabel: 'ยืนยันศาลสั่งแยกฟ้องแล้ว',
     };
   }
 
+  // หากตรวจสอบแล้วว่าศาลไม่ได้สั่งแยกฟ้อง หรือปิดสำนวน/จำหน่ายชั่วคราวแล้ว
   if (c.isCompleted || c.isTemporarilyDischarged || c.severedAlertDismissed) {
     return {
       ...emptyResult,
@@ -939,7 +957,7 @@ export function getSeveredNotePendingDutyAlertInfo(
       daysRemaining: 5,
       daysOverdue: 0,
       status: 'within_5_days',
-      statusLabel: 'รอเสนอเวรชี้ภายใน 5 วัน',
+      statusLabel: 'รอตรวจสอบว่าศาลสั่งแยกฟ้องหรือไม่',
     };
   }
 
@@ -951,23 +969,21 @@ export function getSeveredNotePendingDutyAlertInfo(
   const daysElapsed = Math.max(0, differenceInCalendarDays(todayZero, baseZero));
   const daysRemaining = differenceInCalendarDays(deadlineZero, todayZero);
   const daysOverdue = Math.max(0, -daysRemaining);
-  const isAlertDue = daysRemaining <= 5;
+  // แจ้งเตือนทันทีตั้งแต่วันแรกเพื่อการตรวจสอบเบื้องต้น
+  const isAlertDue = true;
 
-  let status: SeveredNotePendingDutyAlertInfo['status'] = 'upcoming';
-  let statusLabel = `อีก ${daysRemaining} วันครบกำหนด 5 วัน`;
+  let status: SeveredNotePendingDutyAlertInfo['status'] = 'within_5_days';
+  let statusLabel = daysElapsed === 0 ? 'ตรวจเบื้องต้นวันนี้' : `รอตรวจแยกฟ้อง (${daysElapsed} วัน)`;
 
   if (daysRemaining < 0) {
     status = 'overdue';
-    statusLabel = `เกินกำหนด 5 วันแล้ว (${daysOverdue} วัน)`;
+    statusLabel = `ค้างตรวจแยกฟ้อง ${daysElapsed} วัน`;
   } else if (daysRemaining === 0) {
     status = 'due_today';
-    statusLabel = 'ครบกำหนด 5 วันวันนี้';
+    statusLabel = `ครบ 5 วัน • รอตรวจแยกฟ้อง`;
   } else if (daysRemaining <= 2) {
     status = 'urgent';
-    statusLabel = `เหลืออีก ${daysRemaining} วัน (ครบ 5 วัน)`;
-  } else if (daysRemaining <= 5) {
-    status = 'within_5_days';
-    statusLabel = `เหลืออีก ${daysRemaining} วัน (ภายใน 5 วัน)`;
+    statusLabel = `รอตรวจแยกฟ้อง (${daysElapsed} วัน)`;
   }
 
   return {

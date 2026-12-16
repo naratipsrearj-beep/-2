@@ -1,6 +1,7 @@
 import { AppealCase } from '../types/appeal';
 import { formatThaiDate } from './dateUtils';
 import { getAppointmentLabel, isCaseConfessed, isCaseDenied } from './appointmentUtils';
+import { formatShortProsecutorDisplay } from './prosecutorUtils';
 
 /**
  * 7 Column Headers as specifically requested by user:
@@ -87,16 +88,16 @@ export function formatRedCaseNo(c: AppealCase): string {
  * ดึงชื่ออัยการเจ้าของสำนวนที่รับผิดชอบสำนวนคดี (responsiblePerson)
  * หมายเหตุ: ต้องดึงชื่ออัยการเจ้าของสำนวนที่รับผิดชอบโดยตรง ไม่ดึงอัยการเวรชี้ (prosecutorName) มาใส่แทน
  */
-export function formatProsecutorName(c: AppealCase): string {
+export function formatProsecutorName(c: AppealCase, shortName: boolean = false): string {
   // ดึงชื่ออัยการเจ้าของสำนวนที่รับผิดชอบสำนวนคดีโดยตรง (responsiblePerson) ก่อนเสมอ
+  let raw = 'รอกำหนด';
   if (c.responsiblePerson && c.responsiblePerson.trim()) {
-    return c.responsiblePerson.trim();
+    raw = c.responsiblePerson.trim();
+  } else if (c.prosecutorName && c.prosecutorName.trim()) {
+    // กรณีสำนวนยังไม่ได้ระบุชื่อเจ้าของสำนวน
+    raw = c.prosecutorName.trim();
   }
-  // กรณีสำนวนยังไม่ได้ระบุชื่อเจ้าของสำนวน
-  if (c.prosecutorName && c.prosecutorName.trim()) {
-    return c.prosecutorName.trim();
-  }
-  return 'รอกำหนด';
+  return shortName ? formatShortProsecutorDisplay(raw) : raw;
 }
 
 /**
@@ -273,7 +274,8 @@ export function getDailyExportRow(
   c: AppealCase,
   conciseProcedure: boolean = false,
   fallbackFilingDate?: string,
-  rowNumber?: number
+  rowNumber?: number,
+  shortProsecutorName: boolean = true
 ): string[] {
   const s1s4Text = formatS1S4(c);
   const col1 = typeof rowNumber === 'number' ? `${rowNumber}. ${s1s4Text}` : s1s4Text;
@@ -281,7 +283,7 @@ export function getDailyExportRow(
     col1,
     formatBlackCaseNo(c),
     formatRedCaseNo(c),
-    formatProsecutorName(c),
+    formatProsecutorName(c, shortProsecutorName),
     formatDefendant(c),
     formatProcedureStatus(c, conciseProcedure, fallbackFilingDate),
     formatCompletedDate(c, conciseProcedure),
@@ -292,10 +294,17 @@ export function getDailyExportRows(
   cases: AppealCase[],
   conciseProcedure: boolean = false,
   fallbackFilingDate?: string,
-  includeIndexInS1S4: boolean = false
+  includeIndexInS1S4: boolean = false,
+  shortProsecutorName: boolean = true
 ): string[][] {
   return cases.map((c, idx) =>
-    getDailyExportRow(c, conciseProcedure, fallbackFilingDate, includeIndexInS1S4 ? idx + 1 : undefined)
+    getDailyExportRow(
+      c,
+      conciseProcedure,
+      fallbackFilingDate,
+      includeIndexInS1S4 ? idx + 1 : undefined,
+      shortProsecutorName
+    )
   );
 }
 
@@ -305,6 +314,7 @@ export function getDailyExportTitleText(filingDate: string, totalCount: number):
 
 export interface DailyExportOptions {
   conciseProcedure?: boolean;
+  shortProsecutorName?: boolean;
   includeTitleRow?: boolean;
   includeHeaderRow?: boolean;
   includeIndexInS1S4?: boolean;
@@ -323,6 +333,7 @@ export function formatDailyCasesTsv(
   options?: DailyExportOptions
 ): string {
   const concise = options?.conciseProcedure ?? false;
+  const shortProsecutor = options?.shortProsecutorName ?? true;
   const includeTitle = options?.includeTitleRow ?? false;
   const includeHeader = options?.includeHeaderRow ?? false;
   const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? false;
@@ -338,7 +349,7 @@ export function formatDailyCasesTsv(
     lines.push(headers.join('\t'));
   }
   cases.forEach((c, idx) => {
-    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined);
+    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined, shortProsecutor);
     lines.push((includeIndex ? [String(idx + 1), ...row] : row).join('\t'));
   });
   if (includeSummary && cases.length > 0) {
@@ -360,6 +371,7 @@ export function formatDailyCasesCsv(
   options?: DailyExportOptions
 ): string {
   const concise = options?.conciseProcedure ?? false;
+  const shortProsecutor = options?.shortProsecutorName ?? true;
   const includeTitle = options?.includeTitleRow ?? false;
   const includeHeader = options?.includeHeaderRow ?? true;
   const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? false;
@@ -382,7 +394,7 @@ export function formatDailyCasesCsv(
     lines.push(headers.map(escapeCell).join(','));
   }
   cases.forEach((c, idx) => {
-    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined);
+    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined, shortProsecutor);
     lines.push((includeIndex ? [String(idx + 1), ...row] : row).map(escapeCell).join(','));
   });
   if (includeSummary && cases.length > 0) {
@@ -429,6 +441,7 @@ export function formatDailyCasesHtml(
   options?: DailyExportOptions
 ): string {
   const concise = options?.conciseProcedure ?? false;
+  const shortProsecutor = options?.shortProsecutorName ?? true;
   const includeTitle = options?.includeTitleRow ?? false;
   const includeHeader = options?.includeHeaderRow ?? false;
   const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? false;
@@ -463,7 +476,7 @@ export function formatDailyCasesHtml(
 
   // Data rows
   cases.forEach((c, idx) => {
-    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined);
+    const row = getDailyExportRow(c, concise, filingDate, includeIndexInS1S4 ? idx + 1 : undefined, shortProsecutor);
     const procStyle = getProcedureStyleInfo(c, row[5]);
 
     html += `  <tr>\n`;

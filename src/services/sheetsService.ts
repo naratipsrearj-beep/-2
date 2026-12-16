@@ -500,6 +500,7 @@ export async function exportDailyFilingCasesToGoogleSheet(
   options?: {
     spreadsheetId?: string;
     conciseProcedure?: boolean;
+    shortProsecutorName?: boolean;
     customTitle?: string;
     includeIndexInS1S4?: boolean;
     includeIndexColumn?: boolean;
@@ -509,11 +510,13 @@ export async function exportDailyFilingCasesToGoogleSheet(
   const includeIndexInS1S4 = options?.includeIndexInS1S4 ?? true;
   const includeIndex = options?.includeIndexColumn ?? false;
   const includeSummary = options?.includeSummaryRow ?? false;
+  const shortProsecutorName = options?.shortProsecutorName ?? true;
   const baseRows = getDailyExportRows(
     cases,
     options?.conciseProcedure || false,
     filingDate,
-    includeIndexInS1S4
+    includeIndexInS1S4,
+    shortProsecutorName
   );
   const rows = includeIndex
     ? baseRows.map((row, idx) => [String(idx + 1), ...row])
