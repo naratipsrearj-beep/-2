@@ -37,6 +37,7 @@ import { getDutyOfficersForDate, getAllOfficersGroupedByMonth } from '../service
 import { compressImageFile } from '../utils/imageUtils';
 import { findCandidateDuplicates } from '../utils/duplicateCaseUtils';
 import { ProsecutorSmartInput } from './ProsecutorSmartInput';
+import { SeveredParentCasePicker } from './SeveredParentCasePicker';
 
 interface AddCaseModalProps {
   isOpen: boolean;
@@ -1124,41 +1125,42 @@ export const AddCaseModal: React.FC<AddCaseModalProps> = ({
                 </span>
               </div>
 
-              {/* เลือกสำนวนเดิมจากระบบเพื่อดึงข้อมูล ส.1, ส.4 และเลขคดีดำเดิมอัตโนมัติ */}
+              {/* เลือกสำนวนเดิมจากระบบเพื่อดึงข้อมูล ส.1, ส.4 และเลขคดีดำเดิมอัตโนมัติ (พร้อมระบบค้นหา) */}
               {existingCases && existingCases.length > 0 && (
-                <div>
-                  <label className="block text-xs font-semibold text-purple-900 mb-1 flex items-center justify-between">
-                    <span>🔗 เลือกสำนวนเดิมในระบบที่ศาลสั่งแยกฟ้อง (ช่วยกรอกข้อมูลอัตโนมัติ)</span>
-                    <span className="text-[10px] text-purple-700 font-normal">เลือกเพื่อดึงข้อมูล หรือพิมพ์เองด้านล่าง</span>
-                  </label>
-                  <select
-                    value={severedFromCaseId}
-                    onChange={(e) => {
-                      const selId = e.target.value;
-                      setSeveredFromCaseId(selId);
-                      const parent = existingCases.find((c) => c.id === selId);
-                      if (parent) {
-                        setOriginalBlackCaseNo(parent.blackCaseNo);
-                        setOriginalRedCaseNo(parent.redCaseNo || '');
-                        if (!receivedNumberS1) setReceivedNumberS1(parent.receivedNumberS1 || '');
-                        if (!filingNumberS4) setFilingNumberS4(parent.filingNumberS4 || '');
-                        if (!originalReceivedNumberS1) setOriginalReceivedNumberS1(parent.receivedNumberS1 || '');
-                        if (!originalFilingNumberS4) setOriginalFilingNumberS4(parent.filingNumberS4 || '');
-                        if (!court) setCourt(parent.court);
-                        if (!plaintiff) setPlaintiff(parent.plaintiff);
-                        if (!prosecutorName) setProsecutorName(parent.prosecutorName || '');
-                      }
-                    }}
-                    className="w-full text-xs border border-purple-300 rounded-xl px-3 py-2 bg-white focus:outline-hidden focus:ring-2 focus:ring-purple-500 font-medium"
-                  >
-                    <option value="">-- เลือกสำนวนคดีเดิม (หรือเว้นว่างเพื่อพิมพ์เอง) --</option>
-                    {existingCases.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        ดำ {c.blackCaseNo} {c.redCaseNo ? `(แดง ${c.redCaseNo})` : ''} - {c.defendant} {c.receivedNumberS1 ? `[ส.1: ${c.receivedNumberS1}]` : ''} {c.filingNumberS4 ? `[ส.4: ${c.filingNumberS4}]` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SeveredParentCasePicker
+                  existingCases={existingCases}
+                  selectedCaseId={severedFromCaseId}
+                  onSelect={(parent) => {
+                    const prevParent = existingCases.find((c) => c.id === severedFromCaseId);
+                    if (!parent) {
+                      setSeveredFromCaseId('');
+                      return;
+                    }
+                    setSeveredFromCaseId(parent.id);
+                    setOriginalBlackCaseNo(parent.blackCaseNo);
+                    setOriginalRedCaseNo(parent.redCaseNo || '');
+                    setOriginalReceivedNumberS1(parent.receivedNumberS1 || '');
+                    setOriginalFilingNumberS4(parent.filingNumberS4 || '');
+                    if (!receivedNumberS1 || (prevParent && receivedNumberS1 === (prevParent.receivedNumberS1 || ''))) {
+                      setReceivedNumberS1(parent.receivedNumberS1 || '');
+                    }
+                    if (!filingNumberS4 || (prevParent && filingNumberS4 === (prevParent.filingNumberS4 || ''))) {
+                      setFilingNumberS4(parent.filingNumberS4 || '');
+                    }
+                    if (!court) setCourt(parent.court);
+                    if (!plaintiff) setPlaintiff(parent.plaintiff);
+                    if (!prosecutorName) setProsecutorName(parent.prosecutorName || '');
+                    if (!responsiblePerson && (parent.responsiblePerson || parent.prosecutorName)) {
+                      setResponsiblePerson(parent.responsiblePerson || parent.prosecutorName || '');
+                    }
+                    if (!severedOrderDate && (parent.severedFilingOrderDate || parent.judgmentDate)) {
+                      setSeveredOrderDate(parent.severedFilingOrderDate || parent.judgmentDate || '');
+                    }
+                    if (!severedDeadlineDate && parent.severedFilingDeadline) {
+                      setSeveredDeadlineDate(parent.severedFilingDeadline);
+                    }
+                  }}
+                />
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

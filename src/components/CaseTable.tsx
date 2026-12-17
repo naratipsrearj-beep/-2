@@ -34,7 +34,8 @@ import {
   Users,
   UserCheck,
   ChevronDown,
-  FileDown
+  FileDown,
+  Link2
 } from 'lucide-react';
 import { AppealCase, CaseAppointment, ProsecutorProfile } from '../types/appeal';
 import { createCaseProsecutorCanonicalizer } from '../utils/prosecutorUtils';
@@ -60,7 +61,7 @@ import { CopyCaseDropdown } from './CopyCaseDropdown';
 import { formatJudgmentForClipboard, copyTextToClipboard } from '../utils/copyCaseUtils';
 import { getCaseCardStyle } from './DailyFilingByDateView';
 import { LinkedCasesModal } from './LinkedCasesModal';
-import { buildLinkedCasesMap, caseMatchesWithLinkedSearch, baseCaseMatcher } from '../utils/linkedCaseUtils';
+import { buildLinkedCasesMap, caseMatchesWithLinkedSearch, baseCaseMatcher, cleanBlackCaseNo } from '../utils/linkedCaseUtils';
 import { getSeveredFirstCaseAppealInfo, getSeveredFirstCasesUnderAppealControl } from '../utils/severedAppealUtils';
 import { CaseNoteHighlight } from './CaseNoteHighlight';
 
@@ -238,9 +239,46 @@ export const CaseTable: React.FC<CaseTableProps> = ({
   const [sortBy, setSortBy] = useState<'deadline' | 'filing' | 'judgment'>('deadline');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [selectedLinkedModalData, setSelectedLinkedModalData] = useState<{ current: AppealCase; linked: AppealCase[] } | null>(null);
+  const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
 
   // แคชความเชื่อมโยงของสำนวนคดีทั้งหมดเพื่อการค้นหาและการแสดงผลที่รวดเร็ว
   const prebuiltLinkedMap = React.useMemo(() => buildLinkedCasesMap(cases), [cases]);
+
+  // เด้งไปยังแถวของสำนวนที่เชื่อมโยงกันทันทีในตาราง
+  const jumpToLinkedCase = (targetCase: AppealCase) => {
+    setStatusFilter('all');
+    setSelectedProsecutor('all');
+    setSearchTerm('');
+    setHighlightedRowId(targetCase.id);
+
+    setTimeout(() => {
+      const el = document.getElementById(`table-case-row-${targetCase.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+
+    if (onToast) {
+      onToast(`🔗 ไปยังสำนวนที่เชื่อมโยง ดำ ${targetCase.blackCaseNo} แล้ว`);
+    }
+
+    setTimeout(() => {
+      setHighlightedRowId((prev) => (prev === targetCase.id ? null : prev));
+    }, 8000);
+  };
+
+  const findLinkedTarget = (current: AppealCase, targetId?: string, targetBlackNo?: string): AppealCase | undefined => {
+    if (targetId) {
+      const byId = cases.find((c) => c.id === targetId && c.id !== current.id);
+      if (byId) return byId;
+    }
+    const cleanTarget = cleanBlackCaseNo(targetBlackNo);
+    if (cleanTarget) {
+      const byBlack = cases.find((c) => c.id !== current.id && cleanBlackCaseNo(c.blackCaseNo) === cleanTarget);
+      if (byBlack) return byBlack;
+    }
+    return undefined;
+  };
 
   // Filter by Prosecutor: 'all' or specific prosecutor name
   const [selectedProsecutor, setSelectedProsecutor] = useState<string>('all');
@@ -955,8 +993,11 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                 return (
                   <tr
                     key={caseItem.id}
+                    id={`table-case-row-${caseItem.id}`}
                     className={`transition border-b border-slate-200/80 ${
-                      isCompleted
+                      highlightedRowId === caseItem.id
+                        ? 'bg-amber-100 ring-2 ring-inset ring-amber-500 shadow-md'
+                        : isCompleted
                         ? 'bg-slate-100/70 text-slate-500 opacity-80'
                         : tableStyle.colorName === 'rose'
                         ? 'bg-rose-100/85 hover:bg-rose-100 border-l-4 border-l-rose-600 ring-1 ring-rose-400/30'
@@ -1126,14 +1167,28 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                         })()}
                       </div>
 
-                      {/* ข้อมูลเลขคดีเดิม (กรณีเป็นสำนวนแยกฟ้อง) */}
-                      {caseItem.isSeveredCase && caseItem.originalBlackCaseNo && (
-                        <div className="text-[10px] text-purple-900 bg-purple-50/80 border border-purple-200 rounded px-1.5 py-0.5 mt-1 font-medium truncate max-w-[170px]" title={`ศาลสั่งแยกฟ้องมาจากคดีเดิม: ดำ ${caseItem.originalBlackCaseNo}`}>
-                          <span className="text-purple-600 font-semibold">เดิม:</span> ดำ {caseItem.originalBlackCaseNo}
-                        </div>
-                      )}
+                      {/* ข้อมูลเลขคดีเดิม (กรณีเป็นสำนวนแยกฟ้อง) + คลิกไปยังสำนวนเดิมทันที */}
+                      {caseItem.isSeveredCase && caseItem.originalBlackCaseNo && (() => {
+                        const parentTarget = findLinkedTarget(caseItem, caseItem.severedFromCaseId, caseItem.originalBlackCaseNo);
+                        return parentTarget ? (
+                          <button
+                            type="button"
+                            onClick={() => jumpToLinkedCase(parentTarget)}
+                            className="text-[10px] text-purple-900 bg-purple-50 hover:bg-purple-200 border border-purple-300 rounded px-1.5 py-0.5 mt-1 font-medium inline-flex items-center gap-1 max-w-[190px] cursor-pointer transition shadow-2xs"
+                            title={`คลิกเพื่อไปยังสำนวนเดิม ดำ ${parentTarget.blackCaseNo} ทันที`}
+                          >
+                            <span className="text-purple-600 font-semibold shrink-0">เดิม:</span>
+                            <span className="truncate font-bold">ดำ {caseItem.originalBlackCaseNo}</span>
+                            <ExternalLink className="w-2.5 h-2.5 text-purple-700 shrink-0" />
+                          </button>
+                        ) : (
+                          <div className="text-[10px] text-purple-900 bg-purple-50/80 border border-purple-200 rounded px-1.5 py-0.5 mt-1 font-medium truncate max-w-[170px]" title={`ศาลสั่งแยกฟ้องมาจากคดีเดิม: ดำ ${caseItem.originalBlackCaseNo}`}>
+                            <span className="text-purple-600 font-semibold">เดิม:</span> ดำ {caseItem.originalBlackCaseNo}
+                          </div>
+                        );
+                      })()}
 
-                      {/* สำนวนที่เชื่อมโยงกัน (Linked Cases Badge & Match Indicator) */}
+                      {/* สำนวนที่เชื่อมโยงกัน (Linked Cases Direct Jump & Comparison Modal) */}
                       {(() => {
                         const linked = prebuiltLinkedMap.get(caseItem.id) || [];
                         const searchStatus = searchTerm.trim()
@@ -1153,15 +1208,29 @@ export const CaseTable: React.FC<CaseTableProps> = ({
                             )}
 
                             {linked.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedLinkedModalData({ current: caseItem, linked })}
-                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-300 rounded px-1.5 py-0.5 transition cursor-pointer text-left w-fit shadow-2xs"
-                                title={`คลิกเพื่อดูและเปรียบเทียบสำนวนที่เชื่อมโยงกัน (${linked.length} สำนวน) เช่น สำนวนเดิม / สำนวนแยกฟ้อง`}
-                              >
-                                <span>🔗</span>
-                                <span>เชื่อมโยง {linked.length} สำนวน</span>
-                              </button>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {linked.slice(0, 2).map((linkedItem) => (
+                                  <button
+                                    key={linkedItem.id}
+                                    type="button"
+                                    onClick={() => jumpToLinkedCase(linkedItem)}
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded px-1.5 py-0.5 transition cursor-pointer shadow-2xs active:scale-95"
+                                    title={`คลิกเพื่อไปยังสำนวนที่เชื่อมโยง ดำ ${linkedItem.blackCaseNo} ทันที`}
+                                  >
+                                    <Link2 className="w-2.5 h-2.5" />
+                                    <span>ไปยัง ดำ {linkedItem.blackCaseNo}</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedLinkedModalData({ current: caseItem, linked })}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-300 rounded px-1.5 py-0.5 transition cursor-pointer text-left w-fit shadow-2xs"
+                                  title={`คลิกเพื่อดูและเปรียบเทียบสำนวนที่เชื่อมโยงกัน (${linked.length} สำนวน)`}
+                                >
+                                  <span>เทียบ ({linked.length})</span>
+                                </button>
+                              </div>
                             )}
                           </div>
                         );
@@ -1981,6 +2050,18 @@ export const CaseTable: React.FC<CaseTableProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Linked Cases Comparison & Quick Jump Modal */}
+      {selectedLinkedModalData && (
+        <LinkedCasesModal
+          isOpen={true}
+          onClose={() => setSelectedLinkedModalData(null)}
+          currentCase={selectedLinkedModalData.current}
+          linkedCases={selectedLinkedModalData.linked}
+          onSelectCase={(target) => jumpToLinkedCase(target)}
+          onEditCase={onEditCase}
+        />
+      )}
     </div>
   );
 };

@@ -2779,7 +2779,35 @@ export default function App() {
       );
     }
 
-    const newCases = cases.map((c) => (c.id === updatedCase.id ? updatedCase : c));
+    let newCases = cases.map((c) => (c.id === updatedCase.id ? updatedCase : c));
+
+    // หากมีการเชื่อมโยงเป็นสำนวนแยกฟ้องจากสำนวนเดิม ให้เชื่อมโยงกลับไปยังสำนวนแรกโดยไม่แตะต้องสถานะคุมอุทธรณ์ (isCompleted) ของสำนวนแรก
+    if (updatedCase.isSeveredCase && updatedCase.severedFromCaseId) {
+      const parentTarget = newCases.find((c) => c.id === updatedCase.severedFromCaseId && c.id !== updatedCase.id);
+      if (
+        parentTarget &&
+        (parentTarget.severedNewCaseId !== updatedCase.id ||
+          parentTarget.severedNewBlackCaseNo !== updatedCase.blackCaseNo ||
+          !parentTarget.isSeveredFilingCompleted)
+      ) {
+        const updatedParent: AppealCase = {
+          ...parentTarget,
+          hasPartialDenial: true,
+          hasPendingSeveredFiling: true,
+          isSeveredFilingCompleted: true,
+          severedFilingCompletedDate:
+            parentTarget.severedFilingCompletedDate || updatedCase.filingDate || getTodayString(),
+          severedNewBlackCaseNo: updatedCase.blackCaseNo,
+          severedNewCaseId: updatedCase.id,
+          updatedAt: new Date().toISOString(),
+        };
+        newCases = newCases.map((c) => (c.id === parentTarget.id ? updatedParent : c));
+        saveCaseToFirestore(updatedParent).catch((e) =>
+          console.warn('Firestore update parent split link error:', e)
+        );
+      }
+    }
+
     setCases(newCases);
     saveCases(newCases);
     saveCaseToFirestore(updatedCase).catch((e) => console.warn('Firestore update case error:', e));
@@ -4753,7 +4781,9 @@ export default function App() {
       <CaseDetailModal
         isOpen={!!activeCaseForDetail}
         caseItem={activeCaseForDetail}
+        allCases={cases}
         onClose={() => setSelectedCaseForDetail(null)}
+        onSelectLinkedCase={(linkedCase) => setSelectedCaseForDetail(linkedCase)}
         canEdit={canEdit}
         canComplete={canComplete}
         onEditCase={(caseItem) => {

@@ -41,7 +41,8 @@ import {
   Eye,
   Image as ImageIcon,
   Send,
-  Keyboard
+  Keyboard,
+  Link2
 } from 'lucide-react';
 import { AppealCase, MonthlyDutyRoster, SheetConfig, DailyFilingTarget } from '../types/appeal';
 import { getDailyFilingProgress, isValidFilingDateStr } from '../utils/dailyFilingTargetUtils';
@@ -79,6 +80,8 @@ import { formatCasesBatchForOfficeTsv, copyTextToClipboard } from '../utils/copy
 import { createDailyDutySummaryDoc } from '../services/docsService';
 import { getAccessToken } from '../services/auth';
 import { CaseNoteHighlight } from './CaseNoteHighlight';
+import { LinkedCasesModal } from './LinkedCasesModal';
+import { buildLinkedCasesMap, cleanBlackCaseNo } from '../utils/linkedCaseUtils';
 
 export type DailyProcedureFilter = 
   | 'all' 
@@ -388,8 +391,68 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
   const [procedureFilter, setProcedureFilter] = useState<DailyProcedureFilter>('all');
   const [dateSearch, setDateSearch] = useState<string>(externalDateSearch);
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
-  // Highlighted case when jumping from search ("ดูในวันที่ฟ้อง")
+  // Highlighted case when jumping from search ("ดูในวันที่ฟ้อง") or linked case button
   const [highlightedCaseId, setHighlightedCaseId] = useState<string | null>(null);
+  const [jumpedFromCase, setJumpedFromCase] = useState<AppealCase | null>(null);
+  const [selectedLinkedModalData, setSelectedLinkedModalData] = useState<{ current: AppealCase; linked: AppealCase[] } | null>(null);
+
+  // แคชความเชื่อมโยงของสำนวนคดีทั้งหมด (แยกฟ้อง / สำนวนเดิม / ส.1 / ส.4)
+  const prebuiltLinkedMap = useMemo(() => buildLinkedCasesMap(cases), [cases]);
+
+  // ฟังก์ชันเด้งไปยังสำนวนที่เชื่อมโยงทันที (เปลี่ยนวันที่ฟ้อง + เลื่อนหน้าจอ + ไฮไลท์)
+  const jumpToLinkedCase = (targetCase: AppealCase, fromCase?: AppealCase) => {
+    if (targetCase.filingDate && isValidFilingDateStr(targetCase.filingDate)) {
+      setSelectedDate(targetCase.filingDate);
+      setViewMode('single_date');
+      setTopSearchQuery('');
+      setTopFilterStatus('all');
+      setIsSearchPanelExplicitlyOpen(false);
+      setCompletionFilter('all');
+      setProcedureFilter('all');
+      setDateSearch('');
+      setHighlightedCaseId(targetCase.id);
+      setJumpedFromCase(fromCase && fromCase.id !== targetCase.id ? fromCase : null);
+
+      setTimeout(() => {
+        const el = document.getElementById(`case-card-${targetCase.id}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 180);
+
+      if (onToast) {
+        onToast(
+          `🔗 ไปยังสำนวนที่เชื่อมโยง ดำ ${targetCase.blackCaseNo} (วันที่ฟ้อง ${formatThaiDate(targetCase.filingDate)}) แล้ว`
+        );
+      }
+
+      setTimeout(() => {
+        setHighlightedCaseId((prev) => (prev === targetCase.id ? null : prev));
+      }, 10000);
+    } else if (onEditCase) {
+      onEditCase(targetCase);
+    }
+  };
+
+  // ค้นหาสำนวนที่เชื่อมโยงจาก ID หรือเลขคดีดำ
+  const findTargetCaseByIdOrBlackNo = (
+    currentCase: AppealCase,
+    targetId?: string,
+    targetBlackNo?: string
+  ): AppealCase | undefined => {
+    if (targetId) {
+      const byId = cases.find((c) => c.id === targetId && c.id !== currentCase.id);
+      if (byId) return byId;
+    }
+    const cleanTarget = cleanBlackCaseNo(targetBlackNo);
+    if (cleanTarget) {
+      const byBlack = cases.find(
+        (c) => c.id !== currentCase.id && cleanBlackCaseNo(c.blackCaseNo) === cleanTarget
+      );
+      if (byBlack) return byBlack;
+    }
+    return undefined;
+  };
 
   // Inline daily filing target editor state for selectedDate
   const [isEditingDailyTarget, setIsEditingDailyTarget] = useState<boolean>(false);
@@ -2476,23 +2539,36 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                         : ''
                     }`}
                   >
-                    {/* ป้ายไฮไลท์เมื่อเด้งมาจากปุ่ม 'ดูในวันที่ฟ้อง' */}
+                    {/* ป้ายไฮไลท์เมื่อเด้งมาจากปุ่ม 'ดูในวันที่ฟ้อง' หรือ 'ไปยังสำนวนที่เชื่อมโยง' */}
                     {isTargetHighlighted && (
                       <div className="mb-2.5 bg-gradient-to-r from-amber-500 via-amber-500 to-amber-600 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-bold flex flex-wrap items-center justify-between gap-2 shadow-xs animate-in zoom-in-95 border border-amber-600">
                         <div className="flex items-center gap-1.5">
                           <span className="text-sm">🎯</span>
                           <span>เด้งมาที่สำนวนนี้แล้ว: คดีดำ {caseItem.blackCaseNo} ({formatThaiDate(caseItem.filingDate)})</span>
                         </div>
-                        {canEdit && onEditCase && (
-                          <button
-                            type="button"
-                            onClick={() => onEditCase(caseItem)}
-                            className="text-[11px] bg-slate-950 hover:bg-slate-800 text-amber-300 font-bold px-2.5 py-0.5 rounded cursor-pointer transition shadow-2xs flex items-center gap-1 active:scale-95"
-                          >
-                            <Edit3 className="w-3 h-3 text-amber-400" />
-                            <span>กรอก/แก้ไขข้อมูลสำนวนนี้</span>
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {jumpedFromCase && jumpedFromCase.id !== caseItem.id && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToLinkedCase(jumpedFromCase, caseItem)}
+                              className="text-[11px] bg-white hover:bg-amber-50 text-slate-950 font-bold px-2.5 py-0.5 rounded cursor-pointer transition shadow-2xs flex items-center gap-1 active:scale-95 border border-amber-700/30"
+                              title={`กลับไปยังสำนวน ดำ ${jumpedFromCase.blackCaseNo}`}
+                            >
+                              <Undo2 className="w-3 h-3 text-purple-700" />
+                              <span>กลับไป ดำ {jumpedFromCase.blackCaseNo}</span>
+                            </button>
+                          )}
+                          {canEdit && onEditCase && (
+                            <button
+                              type="button"
+                              onClick={() => onEditCase(caseItem)}
+                              className="text-[11px] bg-slate-950 hover:bg-slate-800 text-amber-300 font-bold px-2.5 py-0.5 rounded cursor-pointer transition shadow-2xs flex items-center gap-1 active:scale-95"
+                            >
+                              <Edit3 className="w-3 h-3 text-amber-400" />
+                              <span>กรอก/แก้ไขข้อมูลสำนวนนี้</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                     {/* แถบสีแดงเตือน: ยังไม่เลือกสถานะสำนวนในการพิจารณาของศาล (คุมสำนวนที่จะฟ้องในวันไว้ก่อน) */}
@@ -2860,17 +2936,44 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                           })()}
                         </div>
 
-                        {/* สำนวนแยกฟ้องมาจากคดีเดิม */}
-                        {caseItem.isSeveredCase && caseItem.originalBlackCaseNo && (
-                          <div className="mt-1 text-[11px] text-purple-900 bg-purple-50 border border-purple-200 rounded-lg px-2 py-1 font-medium flex items-center gap-1.5 w-fit">
-                            <span className="font-bold">✂️ สำนวนแยกฟ้อง:</span>
-                            <span>ศาลสั่งแยกฟ้องมาจากคดีเดิม ดำ {caseItem.originalBlackCaseNo}</span>
-                          </div>
-                        )}
+                        {/* สำนวนแยกฟ้องมาจากคดีเดิม + ปุ่มคลิกไปยังสำนวนเดิมทันที */}
+                        {caseItem.isSeveredCase && (caseItem.originalBlackCaseNo || caseItem.severedFromCaseId) && (() => {
+                          const linkedAll = prebuiltLinkedMap.get(caseItem.id) || [];
+                          const parentTarget =
+                            findTargetCaseByIdOrBlackNo(caseItem, caseItem.severedFromCaseId, caseItem.originalBlackCaseNo) ||
+                            linkedAll.find((c) => !c.isSeveredCase) ||
+                            linkedAll[0];
+                          return (
+                            <div className="mt-1.5 text-[11px] text-purple-900 bg-purple-50 border border-purple-300 rounded-lg px-2.5 py-1.5 font-medium flex items-center gap-2 flex-wrap w-fit shadow-2xs">
+                              <span className="font-bold">✂️ สำนวนแยกฟ้อง:</span>
+                              <span>
+                                ศาลสั่งแยกฟ้องมาจากคดีเดิม ดำ {caseItem.originalBlackCaseNo || parentTarget?.blackCaseNo || '-'}
+                              </span>
+                              {parentTarget && (
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToLinkedCase(parentTarget, caseItem)}
+                                  className="inline-flex items-center gap-1 bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold px-2 py-0.5 rounded-md shadow-2xs transition cursor-pointer active:scale-95"
+                                  title={`คลิกเพื่อไปยังสำนวนเดิม ดำ ${parentTarget.blackCaseNo} (ฟ้อง ${formatThaiDate(parentTarget.filingDate, { short: true })})`}
+                                >
+                                  <Link2 className="w-3 h-3" />
+                                  <span>ไปยังสำนวนเดิม ({parentTarget.blackCaseNo})</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* กรณีจำเลยหลายคน: บางคนรับสารภาพ & บางคนปฏิเสธ (ศาลสั่งแยกฟ้องภายใน 7 วัน ป.วิ.อ. ม.176) */}
                         {(caseItem.hasPartialDenial || caseItem.hasPendingSeveredFiling) && (() => {
                           const alertInfo = getSeveredFilingAlertInfo(caseItem);
+                          const linkedAll = prebuiltLinkedMap.get(caseItem.id) || [];
+                          const primaryChildTarget =
+                            findTargetCaseByIdOrBlackNo(caseItem, caseItem.severedNewCaseId, caseItem.severedNewBlackCaseNo) ||
+                            linkedAll.find((c) => c.isSeveredCase) ||
+                            linkedAll[0];
+
                           return (
                             <div className="mt-2 p-2.5 rounded-xl bg-gradient-to-r from-purple-50/90 via-indigo-50/80 to-amber-50/50 border-2 border-purple-300 text-xs space-y-1.5 shadow-2xs">
                               <div className="flex items-center justify-between flex-wrap gap-1.5">
@@ -2880,17 +2983,37 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                 </span>
                                 {(caseItem.hasPendingSeveredFiling || caseItem.isSeveredFilingCompleted) && (
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
-                                      caseItem.isSeveredFilingCompleted
-                                        ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
-                                        : alertInfo.status === 'overdue'
-                                        ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
-                                        : alertInfo.status === 'due_today'
-                                        ? 'bg-amber-400 text-slate-950 border-amber-500 font-extrabold animate-pulse'
-                                        : 'bg-purple-200 text-purple-950 border-purple-300'
-                                    }`}>
-                                      ✂️ {caseItem.isSeveredFilingCompleted ? (caseItem.severedNewBlackCaseNo ? `แยกฟ้องเสร็จแล้ว (${caseItem.severedNewBlackCaseNo})` : 'แยกฟ้องเสร็จแล้ว') : alertInfo.alertBadgeText}
-                                    </span>
+                                    {primaryChildTarget ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => jumpToLinkedCase(primaryChildTarget, caseItem)}
+                                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border shadow-2xs inline-flex items-center gap-1 cursor-pointer transition hover:brightness-95 active:scale-95 ${
+                                          caseItem.isSeveredFilingCompleted
+                                            ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border-emerald-400'
+                                            : alertInfo.status === 'overdue'
+                                            ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
+                                            : alertInfo.status === 'due_today'
+                                            ? 'bg-amber-400 text-slate-950 border-amber-500 font-extrabold animate-pulse'
+                                            : 'bg-purple-200 hover:bg-purple-300 text-purple-950 border-purple-400'
+                                        }`}
+                                        title={`คลิกเพื่อไปยังสำนวนแยกฟ้อง ดำ ${primaryChildTarget.blackCaseNo} ทันที`}
+                                      >
+                                        <span>✂️ {caseItem.isSeveredFilingCompleted ? `แยกฟ้องเสร็จแล้ว (${caseItem.severedNewBlackCaseNo || primaryChildTarget.blackCaseNo})` : alertInfo.alertBadgeText}</span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                      </button>
+                                    ) : (
+                                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
+                                        caseItem.isSeveredFilingCompleted
+                                          ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                                          : alertInfo.status === 'overdue'
+                                          ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
+                                          : alertInfo.status === 'due_today'
+                                          ? 'bg-amber-400 text-slate-950 border-amber-500 font-extrabold animate-pulse'
+                                          : 'bg-purple-200 text-purple-950 border-purple-300'
+                                      }`}>
+                                        ✂️ {caseItem.isSeveredFilingCompleted ? (caseItem.severedNewBlackCaseNo ? `แยกฟ้องเสร็จแล้ว (${caseItem.severedNewBlackCaseNo})` : 'แยกฟ้องเสร็จแล้ว') : alertInfo.alertBadgeText}
+                                      </span>
+                                    )}
                                     {!caseItem.isSeveredCase && (
                                       <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
                                         caseItem.isCompleted
@@ -2917,13 +3040,30 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                 </div>
                               </div>
 
-                              {caseItem.hasPendingSeveredFiling && (
+                              {(caseItem.hasPendingSeveredFiling || linkedAll.length > 0) && (
                                 <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-purple-200/80 text-purple-900 flex-wrap gap-1.5">
                                   <div>
-                                    <span>ศาลสั่ง: <strong>{formatThaiDate(alertInfo.orderDate)}</strong> • </span>
-                                    <span className="font-bold text-rose-700">ครบ {caseItem.severedFilingDaysLimit || 7} วัน: {formatThaiDate(alertInfo.deadlineDate)}</span>
+                                    {caseItem.hasPendingSeveredFiling && (
+                                      <>
+                                        <span>ศาลสั่ง: <strong>{formatThaiDate(alertInfo.orderDate)}</strong> • </span>
+                                        <span className="font-bold text-rose-700">ครบ {caseItem.severedFilingDaysLimit || 7} วัน: {formatThaiDate(alertInfo.deadlineDate)}</span>
+                                      </>
+                                    )}
                                   </div>
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {linkedAll.map((linkedItem) => (
+                                      <button
+                                        key={linkedItem.id}
+                                        type="button"
+                                        onClick={() => jumpToLinkedCase(linkedItem, caseItem)}
+                                        className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-lg shadow-2xs transition cursor-pointer flex items-center gap-1 active:scale-95"
+                                        title={`ไปยังสำนวนที่เชื่อมโยง ดำ ${linkedItem.blackCaseNo} (วันที่ฟ้อง ${formatThaiDate(linkedItem.filingDate, { short: true })})`}
+                                      >
+                                        <Link2 className="w-3 h-3" />
+                                        <span>ไปยัง ดำ {linkedItem.blackCaseNo}</span>
+                                        <ExternalLink className="w-3 h-3" />
+                                      </button>
+                                    ))}
                                     {!caseItem.isSeveredFilingCompleted && onMarkSeveredCompleted && (
                                       <button
                                         type="button"
@@ -2947,6 +3087,52 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
                                   </div>
                                 </div>
                               )}
+                            </div>
+                          );
+                        })()}
+
+                        {/* แถบปุ่มคลิกไปยังสำนวนที่เชื่อมโยงกัน (กรณีเชื่อมโยงผ่าน ส.1/ส.4 หรือแยกฟ้องที่ไม่ได้อยู่ในกล่องด้านบน) */}
+                        {(() => {
+                          const linkedAll = prebuiltLinkedMap.get(caseItem.id) || [];
+                          if (linkedAll.length === 0) return null;
+                          const shownInParentBox = Boolean(caseItem.hasPartialDenial || caseItem.hasPendingSeveredFiling);
+                          const shownInChildBox = Boolean(caseItem.isSeveredCase && (caseItem.originalBlackCaseNo || caseItem.severedFromCaseId));
+                          // หากกล่องด้านบนแสดงปุ่มครบแล้ว ให้แสดงเฉพาะเมื่อมีหลายสำนวนหรือยังไม่ได้แสดงในกล่องบน
+                          if (shownInParentBox && linkedAll.length <= 1) return null;
+                          if (shownInChildBox && linkedAll.length <= 1) return null;
+
+                          return (
+                            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap bg-purple-50/90 border border-purple-200 rounded-lg px-2.5 py-1.5 text-[11px]">
+                              <span className="font-bold text-purple-900 inline-flex items-center gap-1">
+                                <Link2 className="w-3.5 h-3.5 text-purple-600" />
+                                <span>สำนวนที่เชื่อมโยง ({linkedAll.length}):</span>
+                              </span>
+                              {linkedAll.map((linkedItem) => (
+                                <button
+                                  key={linkedItem.id}
+                                  type="button"
+                                  onClick={() => jumpToLinkedCase(linkedItem, caseItem)}
+                                  className="inline-flex items-center gap-1 bg-white hover:bg-indigo-600 hover:text-white text-indigo-800 border border-indigo-300 font-bold px-2 py-0.5 rounded-md shadow-2xs transition cursor-pointer active:scale-95"
+                                  title={`คลิกเพื่อไปยังสำนวน ดำ ${linkedItem.blackCaseNo} (ฟ้อง ${formatThaiDate(linkedItem.filingDate, { short: true })})`}
+                                >
+                                  <span>ดำ {linkedItem.blackCaseNo}</span>
+                                  {linkedItem.filingDate && (
+                                    <span className="text-[10px] opacity-80">
+                                      ({formatThaiDate(linkedItem.filingDate, { short: true })})
+                                    </span>
+                                  )}
+                                  <ExternalLink className="w-3 h-3" />
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedLinkedModalData({ current: caseItem, linked: linkedAll })}
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-800 hover:bg-purple-100 border border-purple-300 px-2 py-0.5 rounded-md transition cursor-pointer"
+                                title="เปิดดูเปรียบเทียบสำนวนที่เชื่อมโยงกันทั้งหมด"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>เทียบสำนวน</span>
+                              </button>
                             </div>
                           );
                         })()}
@@ -4086,6 +4272,17 @@ export const DailyFilingByDateView: React.FC<DailyFilingByDateViewProps> = ({
         sheetConfig={sheetConfig}
         onToast={onToast}
       />
+      {/* Linked Cases Comparison Modal */}
+      {selectedLinkedModalData && (
+        <LinkedCasesModal
+          isOpen={true}
+          onClose={() => setSelectedLinkedModalData(null)}
+          currentCase={selectedLinkedModalData.current}
+          linkedCases={selectedLinkedModalData.linked}
+          onSelectCase={(target) => jumpToLinkedCase(target, selectedLinkedModalData.current)}
+          onEditCase={onEditCase}
+        />
+      )}
     </div>
   );
 };

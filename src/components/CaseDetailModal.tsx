@@ -17,6 +17,7 @@ import {
   PauseCircle,
   Scissors,
   Truck,
+  Link2,
 } from 'lucide-react';
 import { AppealCase } from '../types/appeal';
 import {
@@ -33,10 +34,12 @@ import {
   isCaseUnspecifiedStage,
 } from '../utils/appointmentUtils';
 import { CaseNoteHighlight } from './CaseNoteHighlight';
+import { getLinkedCases } from '../utils/linkedCaseUtils';
 
 interface CaseDetailModalProps {
   isOpen: boolean;
   caseItem: AppealCase | null;
+  allCases?: AppealCase[];
   onClose: () => void;
   canEdit?: boolean;
   canComplete?: boolean;
@@ -47,6 +50,7 @@ interface CaseDetailModalProps {
   onOpenRecheck?: (caseItem: AppealCase) => void;
   onOpenRevisions?: (caseId: string, blackCaseNo: string) => void;
   onOpenWordTemplateExport?: (caseItem: AppealCase) => void;
+  onSelectLinkedCase?: (linkedCase: AppealCase) => void;
 }
 
 const COMPLETION_REASON_LABELS: Record<string, string> = {
@@ -61,6 +65,7 @@ const COMPLETION_REASON_LABELS: Record<string, string> = {
 export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   isOpen,
   caseItem,
+  allCases = [],
   onClose,
   canEdit = false,
   canComplete = false,
@@ -71,6 +76,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   onOpenRecheck,
   onOpenRevisions,
   onOpenWordTemplateExport,
+  onSelectLinkedCase,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -485,7 +491,7 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                 )}
 
                 {(caseItem.isSeveredCase || caseItem.hasPendingSeveredFiling || caseItem.severedNewBlackCaseNo) && (
-                  <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-3 space-y-1">
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-3 space-y-1.5">
                     <div className="font-bold text-purple-950 flex items-center gap-1.5">
                       <Scissors className="w-4 h-4 text-purple-600" />
                       <span>ข้อมูลการแยกฟ้อง</span>
@@ -509,6 +515,39 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
                     </div>
                   </div>
                 )}
+
+                {(() => {
+                  const linkedCases = allCases.length > 0 ? getLinkedCases(caseItem, allCases) : [];
+                  if (linkedCases.length === 0) return null;
+                  return (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2">
+                      <div className="font-bold text-indigo-950 text-xs flex items-center gap-1.5">
+                        <Link2 className="w-4 h-4 text-indigo-600" />
+                        <span>สำนวนที่เชื่อมโยงกัน ({linkedCases.length} สำนวน) — คลิกเพื่อเปิดดูทันที</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {linkedCases.map((linked) => (
+                          <button
+                            key={linked.id}
+                            type="button"
+                            onClick={() => onSelectLinkedCase && onSelectLinkedCase(linked)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-300 text-xs font-bold shadow-2xs transition cursor-pointer active:scale-95"
+                            title={`เปิดดูรายละเอียดสำนวน ดำ ${linked.blackCaseNo}`}
+                          >
+                            <span>{linked.isSeveredCase ? '✂️' : '🏛️'}</span>
+                            <span>ดำ {linked.blackCaseNo}</span>
+                            {linked.filingDate && (
+                              <span className="text-[10px] opacity-80 font-medium">
+                                (ฟ้อง {formatThaiDate(linked.filingDate, { short: true })})
+                              </span>
+                            )}
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {hasPrimaryAppointment && (
                   <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-1">
